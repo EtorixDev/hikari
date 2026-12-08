@@ -2763,6 +2763,210 @@ class TestCacheImpl:
             2021, 4, 17, 10, 13, 56, 939273, tzinfo=datetime.UTC
         )
 
+    def test_set_voice_state_member_to_none_decrements_ref_count(self, cache_impl):
+        guild_id = snowflakes.Snowflake(43123123)
+        user_id = snowflakes.Snowflake(4531231)
+        mock_member = mock.Mock()
+        user_cell = cache_utilities.RefCell(mock.Mock(id=user_id), ref_count=1)
+        member_data = mock.Mock(user=user_cell, guild_id=guild_id, has_been_deleted=False)
+        member_cell = cache_utilities.RefCell(member_data, ref_count=0)
+        guild_record = cache_utilities.GuildRecord(members=collections.FreezableDict({user_id: member_cell}))
+        cache_impl._guild_entries = collections.FreezableDict({guild_id: guild_record})
+        cache_impl._user_entries = collections.FreezableDict({user_id: user_cell})
+        cache_impl._set_member = mock.Mock(return_value=member_cell)
+
+        with_member = voices.VoiceState(
+            app=None,
+            channel_id=snowflakes.Snowflake(239211023123),
+            guild_id=guild_id,
+            is_guild_muted=False,
+            is_guild_deafened=False,
+            is_self_muted=False,
+            is_self_deafened=False,
+            is_suppressed=False,
+            is_video_enabled=False,
+            is_streaming=False,
+            user_id=user_id,
+            member=mock_member,
+            session_id="session-1",
+            requested_to_speak_at=None,
+        )
+        without_member = voices.VoiceState(
+            app=None,
+            channel_id=snowflakes.Snowflake(239211023123),
+            guild_id=guild_id,
+            is_guild_muted=False,
+            is_guild_deafened=False,
+            is_self_muted=True,
+            is_self_deafened=False,
+            is_suppressed=False,
+            is_video_enabled=False,
+            is_streaming=False,
+            user_id=user_id,
+            member=None,
+            session_id="session-1",
+            requested_to_speak_at=None,
+        )
+
+        cache_impl.set_voice_state(with_member)
+        assert member_cell.ref_count == 1
+
+        cache_impl.set_voice_state(without_member)
+        assert member_cell.ref_count == 0
+        assert guild_record.voice_states[user_id].member is None
+
+        cache_impl.delete_voice_state(guild_id, user_id)
+        assert member_cell.ref_count == 0
+
+    def test_set_voice_state_none_to_member_increments_ref_count(self, cache_impl):
+        guild_id = snowflakes.Snowflake(43123123)
+        user_id = snowflakes.Snowflake(4531231)
+        mock_member = mock.Mock()
+        user_cell = cache_utilities.RefCell(mock.Mock(id=user_id), ref_count=1)
+        member_data = mock.Mock(user=user_cell, guild_id=guild_id, has_been_deleted=False)
+        member_cell = cache_utilities.RefCell(member_data, ref_count=0)
+        guild_record = cache_utilities.GuildRecord(members=collections.FreezableDict({user_id: member_cell}))
+        cache_impl._guild_entries = collections.FreezableDict({guild_id: guild_record})
+        cache_impl._user_entries = collections.FreezableDict({user_id: user_cell})
+        cache_impl._set_member = mock.Mock(return_value=member_cell)
+
+        without_member = voices.VoiceState(
+            app=None,
+            channel_id=snowflakes.Snowflake(239211023123),
+            guild_id=guild_id,
+            is_guild_muted=False,
+            is_guild_deafened=False,
+            is_self_muted=False,
+            is_self_deafened=False,
+            is_suppressed=False,
+            is_video_enabled=False,
+            is_streaming=False,
+            user_id=user_id,
+            member=None,
+            session_id="session-1",
+            requested_to_speak_at=None,
+        )
+        with_member = voices.VoiceState(
+            app=None,
+            channel_id=snowflakes.Snowflake(239211023123),
+            guild_id=guild_id,
+            is_guild_muted=False,
+            is_guild_deafened=False,
+            is_self_muted=True,
+            is_self_deafened=False,
+            is_suppressed=False,
+            is_video_enabled=False,
+            is_streaming=False,
+            user_id=user_id,
+            member=mock_member,
+            session_id="session-1",
+            requested_to_speak_at=None,
+        )
+
+        cache_impl.set_voice_state(without_member)
+        assert member_cell.ref_count == 0
+
+        cache_impl.set_voice_state(with_member)
+        assert member_cell.ref_count == 1
+        assert guild_record.voice_states[user_id].member is member_cell
+
+        cache_impl.delete_voice_state(guild_id, user_id)
+        assert member_cell.ref_count == 0
+
+    def test_set_voice_state_replacing_distinct_member_ref_updates_both(self, cache_impl):
+        guild_id = snowflakes.Snowflake(43123123)
+        user_id = snowflakes.Snowflake(4531231)
+        old_user_cell = cache_utilities.RefCell(mock.Mock(id=user_id), ref_count=1)
+        old_member_cell = cache_utilities.RefCell(
+            mock.Mock(user=old_user_cell, guild_id=guild_id, has_been_deleted=False), ref_count=0
+        )
+        new_user_cell = cache_utilities.RefCell(mock.Mock(id=user_id), ref_count=1)
+        new_member_cell = cache_utilities.RefCell(
+            mock.Mock(user=new_user_cell, guild_id=guild_id, has_been_deleted=False), ref_count=0
+        )
+        guild_record = cache_utilities.GuildRecord(members=collections.FreezableDict({user_id: old_member_cell}))
+        cache_impl._guild_entries = collections.FreezableDict({guild_id: guild_record})
+        cache_impl._user_entries = collections.FreezableDict({user_id: old_user_cell})
+        cache_impl._set_member = mock.Mock(side_effect=[old_member_cell, new_member_cell])
+
+        voice_state = voices.VoiceState(
+            app=None,
+            channel_id=snowflakes.Snowflake(239211023123),
+            guild_id=guild_id,
+            is_guild_muted=False,
+            is_guild_deafened=False,
+            is_self_muted=False,
+            is_self_deafened=False,
+            is_suppressed=False,
+            is_video_enabled=False,
+            is_streaming=False,
+            user_id=user_id,
+            member=mock.Mock(),
+            session_id="session-1",
+            requested_to_speak_at=None,
+        )
+
+        cache_impl.set_voice_state(voice_state)
+        assert old_member_cell.ref_count == 1
+
+        cache_impl.set_voice_state(voice_state)
+        assert old_member_cell.ref_count == 0
+        assert new_member_cell.ref_count == 1
+        assert guild_record.voice_states[user_id].member is new_member_cell
+
+    def test_set_voice_state_member_to_none_collects_soft_deleted_member(self, cache_impl):
+        guild_id = snowflakes.Snowflake(43123123)
+        user_id = snowflakes.Snowflake(4531231)
+        user_cell = cache_utilities.RefCell(mock.Mock(id=user_id), ref_count=1)
+        member_data = mock.Mock(user=user_cell, guild_id=guild_id, has_been_deleted=False)
+        member_cell = cache_utilities.RefCell(member_data, ref_count=0)
+        guild_record = cache_utilities.GuildRecord(members=collections.FreezableDict({user_id: member_cell}))
+        cache_impl._guild_entries = collections.FreezableDict({guild_id: guild_record})
+        cache_impl._user_entries = collections.FreezableDict({user_id: user_cell})
+        cache_impl._set_member = mock.Mock(return_value=member_cell)
+
+        with_member = voices.VoiceState(
+            app=None,
+            channel_id=snowflakes.Snowflake(239211023123),
+            guild_id=guild_id,
+            is_guild_muted=False,
+            is_guild_deafened=False,
+            is_self_muted=False,
+            is_self_deafened=False,
+            is_suppressed=False,
+            is_video_enabled=False,
+            is_streaming=False,
+            user_id=user_id,
+            member=mock.Mock(),
+            session_id="session-1",
+            requested_to_speak_at=None,
+        )
+        without_member = voices.VoiceState(
+            app=None,
+            channel_id=snowflakes.Snowflake(239211023123),
+            guild_id=guild_id,
+            is_guild_muted=False,
+            is_guild_deafened=False,
+            is_self_muted=True,
+            is_self_deafened=False,
+            is_suppressed=False,
+            is_video_enabled=False,
+            is_streaming=False,
+            user_id=user_id,
+            member=None,
+            session_id="session-1",
+            requested_to_speak_at=None,
+        )
+
+        cache_impl.set_voice_state(with_member)
+        cache_impl.delete_member(guild_id, user_id)
+        assert member_data.has_been_deleted is True
+        assert guild_record.members is not None
+
+        cache_impl.set_voice_state(without_member)
+        assert guild_record.members is None
+        assert user_id not in cache_impl._user_entries
+
     def test_update_voice_state(self, cache_impl):
         mock_old_voice_state = mock.Mock(voices.VoiceState)
         mock_new_voice_state = mock.Mock(voices.VoiceState)

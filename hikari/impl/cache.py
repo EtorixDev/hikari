@@ -1765,11 +1765,14 @@ class CacheImpl(cache.MutableCache):
         if guild_record.voice_states is None:  # TODO: test when this is not None
             guild_record.voice_states = collections.FreezableDict()
 
+        previous = guild_record.voice_states.get(voice_state.user_id)
+        previous_member = previous.member if previous is not None else None
+
         # If the member is missing for some reason, try our best to find
         # it and store it along side the voice state
         if voice_state.member:
             member = self._set_member(voice_state.member)
-            if voice_state.user_id not in guild_record.voice_states:
+            if previous_member is not member:
                 self._increment_ref_count(member)
         else:
             member = None
@@ -1777,6 +1780,9 @@ class CacheImpl(cache.MutableCache):
         voice_state_data = cache_utility.VoiceStateData.build_from_entity(voice_state, member=member)
 
         guild_record.voice_states[voice_state.user_id] = voice_state_data
+
+        if previous_member is not None and previous_member is not member:
+            self._garbage_collect_member(guild_record, previous_member, decrement=1)
 
     @typing_extensions.override
     def update_voice_state(
