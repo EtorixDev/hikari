@@ -1123,7 +1123,7 @@ class CacheImpl(cache.MutableCache):
             self._increment_ref_count(member, -decrement)
 
         user_id = member.object.user.object.id
-        if not guild_record.members or user_id not in guild_record.members:
+        if not guild_record.members or guild_record.members.get(user_id) is not member:
             return None
 
         if not self._can_remove_member(member):
@@ -1567,7 +1567,7 @@ class CacheImpl(cache.MutableCache):
         if decrement is not None:
             self._increment_ref_count(user, -decrement)
 
-        if self._can_remove_user(user) and user.object.id in self._user_entries:
+        if self._can_remove_user(user) and self._user_entries.get(user.object.id) is user:
             del self._user_entries[user.object.id]
             self._dm_channel_entries.pop(user.object.id, None)
 
@@ -1626,13 +1626,16 @@ class CacheImpl(cache.MutableCache):
         if not guild_record or not guild_record.voice_states:
             return cache_utility.EmptyCacheView()
 
-        cached_voice_states = {}
+        cached_voice_states = {
+            user_id: voice_state
+            for user_id, voice_state in guild_record.voice_states.items()
+            if voice_state.channel_id == channel_id
+        }
 
-        for user_id, voice_state in guild_record.voice_states.items():
-            if voice_state.channel_id == channel_id:
-                cached_voice_states[user_id] = voice_state
-                if voice_state.member:
-                    self._garbage_collect_member(guild_record, voice_state.member, decrement=1)
+        for user_id, voice_state in cached_voice_states.items():
+            del guild_record.voice_states[user_id]
+            if voice_state.member:
+                self._garbage_collect_member(guild_record, voice_state.member, decrement=1)
 
         if not guild_record.voice_states:
             guild_record.voice_states = None

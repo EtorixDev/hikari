@@ -2485,13 +2485,18 @@ class TestCacheImpl:
         }
         assert mock_user.ref_count == 1
 
-    def test_garbage_collect_user_for_unknown_user(self, cache_impl):
-        mock_user = cache_utilities.RefCell(mock.Mock(id=snowflakes.Snowflake(21235432), ref_count=0))
-        cache_impl._user_entries = collections.FreezableDict({snowflakes.Snowflake(21231234): mock_user})
+    @pytest.mark.parametrize("user_id", [21231234, 21235432])
+    def test_garbage_collect_user_for_uncached_cell(self, cache_impl, user_id):
+        stored_user = cache_utilities.RefCell(mock.Mock(id=snowflakes.Snowflake(21231234)))
+        other_user = cache_utilities.RefCell(mock.Mock(id=snowflakes.Snowflake(user_id)), ref_count=1)
+        cache_impl._user_entries[stored_user.object.id] = stored_user
+        cache_impl._dm_channel_entries[stored_user.object.id] = 123123123
 
-        cache_impl._garbage_collect_user(mock_user)
+        cache_impl._garbage_collect_user(other_user, decrement=1)
 
-        assert cache_impl._user_entries == {snowflakes.Snowflake(21231234): mock_user}
+        assert other_user.ref_count == 0
+        assert cache_impl._user_entries[stored_user.object.id] is stored_user
+        assert cache_impl._dm_channel_entries[stored_user.object.id] == 123123123
 
     def test_get_user_for_known_user(self, cache_impl):
         mock_user = mock.MagicMock(users.User)
@@ -2595,8 +2600,26 @@ class TestCacheImpl:
     @pytest.mark.skip(reason="TODO")
     def test_clear_voice_states(self, cache_impl): ...
 
-    @pytest.mark.skip(reason="TODO")
-    def test_clear_voice_states_for_channel(self, cache_impl): ...
+    def test_clear_voice_states_for_channel(self, cache_impl):
+        state = mock.Mock(cache_utilities.VoiceStateData, channel_id=123)
+        state_without_member = mock.Mock(cache_utilities.VoiceStateData, channel_id=123, member=None)
+        other_state = mock.Mock(cache_utilities.VoiceStateData, channel_id=456)
+        record = cache_utilities.GuildRecord(
+            voice_states=collections.FreezableDict({111: state, 222: state_without_member, 333: other_state})
+        )
+        cache_impl._guild_entries[789] = record
+        cache_impl._garbage_collect_member = mock.Mock()
+
+        result = cache_impl.clear_voice_states_for_channel(StubModel(789), StubModel(123))
+
+        assert result == {111: state.build_entity.return_value, 222: state_without_member.build_entity.return_value}
+        assert record.voice_states == {333: other_state}
+        cache_impl._garbage_collect_member.assert_called_once_with(record, state.member, decrement=1)
+
+        cache_impl.clear_voice_states_for_channel(StubModel(789), StubModel(456))
+
+        assert record.voice_states is None
+        assert 789 not in cache_impl._guild_entries
 
     def test_clear_voice_states_for_guild(self, cache_impl):
         mock_member_data_1 = object()
@@ -2945,43 +2968,23 @@ class TestCacheImpl:
     def test_set_voice_state_replacing_distinct_member_ref_updates_both(self, cache_impl):
         guild_id = snowflakes.Snowflake(43123123)
         user_id = snowflakes.Snowflake(4531231)
-        old_user_cell = cache_utilities.RefCell(mock.Mock(id=user_id), ref_count=1)
+        old_user_cell = cache_utilities.RefCell(mock.Mock(id=user_id))
         old_member_cell = cache_utilities.RefCell(
-            mock.Mock(user=old_user_cell, guild_id=guild_id, has_been_deleted=False), ref_count=0
+            mock.Mock(user=old_user_cell, guild_id=guild_id, has_been_deleted=True), ref_count=1
         )
-        new_user_cell = cache_utilities.RefCell(mock.Mock(id=user_id), ref_count=1)
-        new_member_cell = cache_utilities.RefCell(
-            mock.Mock(user=new_user_cell, guild_id=guild_id, has_been_deleted=False), ref_count=0
-        )
-        guild_record = cache_utilities.GuildRecord(members=collections.FreezableDict({user_id: old_member_cell}))
-        cache_impl._guild_entries = collections.FreezableDict({guild_id: guild_record})
-        cache_impl._user_entries = collections.FreezableDict({user_id: old_user_cell})
-        cache_impl._set_member = mock.Mock(side_effect=[old_member_cell, new_member_cell])
-
-        voice_state = voices.VoiceState(
-            app=None,
-            channel_id=snowflakes.Snowflake(239211023123),
-            guild_id=guild_id,
-            is_guild_muted=False,
-            is_guild_deafened=False,
-            is_self_muted=False,
-            is_self_deafened=False,
-            is_suppressed=False,
-            is_video_enabled=False,
-            is_streaming=False,
-            user_id=user_id,
-            member=mock.Mock(),
-            session_id="session-1",
-            requested_to_speak_at=None,
-        )
+        old_state = mock.Mock(cache_utilities.VoiceStateData, member=old_member_cell)
+        guild_record = cache_utilities.GuildRecord(voice_states=collections.FreezableDict({user_id: old_state}))
+        cache_impl._guild_entries[guild_id] = guild_record
+        member = mock.Mock(guilds.Member, id=user_id, guild_id=guild_id, role_ids=(), user=mock.Mock(id=user_id))
+        voice_state = mock.Mock(voices.VoiceState, member=member, user_id=user_id, guild_id=guild_id)
 
         cache_impl.set_voice_state(voice_state)
-        assert old_member_cell.ref_count == 1
 
-        cache_impl.set_voice_state(voice_state)
+        new_member_cell = guild_record.voice_states[user_id].member
         assert old_member_cell.ref_count == 0
         assert new_member_cell.ref_count == 1
-        assert guild_record.voice_states[user_id].member is new_member_cell
+        assert guild_record.members[user_id] is new_member_cell
+        assert cache_impl._user_entries[user_id] is new_member_cell.object.user
 
     def test_set_voice_state_member_to_none_collects_soft_deleted_member(self, cache_impl):
         guild_id = snowflakes.Snowflake(43123123)
