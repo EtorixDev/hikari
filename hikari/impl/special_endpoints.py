@@ -192,9 +192,24 @@ class TypingIndicator(special_endpoints.TypingIndicator):
     async def __aexit__(
         self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: types.TracebackType | None
     ) -> None:
-        # This will always be true, but this keeps MyPy quiet.
-        if self._task is not None:
-            self._task.cancel()
+        task = self._task
+        if task is None:
+            return
+
+        task.cancel()
+        cancellation = None
+        while not task.done():
+            try:
+                await asyncio.wait((task,))
+            except asyncio.CancelledError as exc:
+                # Finish the request's cleanup before propagating cancellation of the caller.
+                cancellation = exc
+
+        error = None if task.cancelled() else task.exception()
+        if cancellation is not None:
+            raise cancellation
+        if error is not None and exc_type is None:
+            raise error
 
     # These are only included at runtime in-order to avoid the model being typed as a synchronous context manager.
     if not typing.TYPE_CHECKING:
@@ -211,16 +226,16 @@ class TypingIndicator(special_endpoints.TypingIndicator):
             return None
 
     async def _keep_typing(self) -> None:
-        # Cancelled error will occur when the context manager is requested to
-        # stop.
+        loop = asyncio.get_running_loop()
         try:
-            # If the REST API closes while typing, just stop.
             while not self._rest_close_event.is_set():
-                # Use slightly less than 10s to ensure latency does not
-                # cause the typing indicator to stop showing for a split
-                # second if the request is slow to execute.
+                # Refresh before the indicator expires, accounting for time spent sending the request.
+                next_refresh = loop.time() + 9.0
+                await self
+
                 try:
-                    await asyncio.gather(self, asyncio.wait_for(self._rest_close_event.wait(), timeout=9.0))
+                    async with asyncio.timeout_at(next_refresh):
+                        await self._rest_close_event.wait()
                 except TimeoutError:
                     pass
 
