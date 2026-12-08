@@ -194,7 +194,12 @@ class TypingIndicator(special_endpoints.TypingIndicator):
     ) -> None:
         # This will always be true, but this keeps MyPy quiet.
         if self._task is not None:
-            self._task.cancel()
+            if not self._task.done():
+                self._task.cancel()
+                await asyncio.wait((self._task,))
+
+            if not self._task.cancelled() and (exc := self._task.exception()) is not None and exc_type is None:
+                raise exc
 
     # These are only included at runtime in-order to avoid the model being typed as a synchronous context manager.
     if not typing.TYPE_CHECKING:
@@ -220,7 +225,9 @@ class TypingIndicator(special_endpoints.TypingIndicator):
                 # cause the typing indicator to stop showing for a split
                 # second if the request is slow to execute.
                 try:
-                    await asyncio.gather(self, asyncio.wait_for(self._rest_close_event.wait(), timeout=9.0))
+                    async with asyncio.timeout(9.0):
+                        await self
+                        await self._rest_close_event.wait()
                 except TimeoutError:
                     pass
 
