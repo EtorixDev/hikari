@@ -2129,7 +2129,7 @@ class TestCacheImpl:
         assert result is None
 
     def test_get_member_for_known_member(self, cache_impl):
-        mock_member_data = mock.Mock(cache_utilities.MemberData)
+        mock_member_data = cache_utilities.RefCell(mock.Mock(cache_utilities.MemberData, has_been_deleted=False))
         mock_member = mock.Mock(guilds.Member)
         cache_impl._guild_entries = collections.FreezableDict(
             {
@@ -2137,7 +2137,9 @@ class TestCacheImpl:
                     members=collections.FreezableDict(
                         {
                             snowflakes.Snowflake(512312354): mock_member_data,
-                            snowflakes.Snowflake(321): mock.Mock(cache_utilities.MemberData),
+                            snowflakes.Snowflake(321): cache_utilities.RefCell(
+                                mock.Mock(cache_utilities.MemberData, has_been_deleted=False)
+                            ),
                         }
                     )
                 )
@@ -2151,12 +2153,34 @@ class TestCacheImpl:
         assert result is mock_member
         cache_impl._build_member.assert_called_once_with(mock_member_data)
 
+    def test_get_member_for_soft_deleted_member(self, cache_impl):
+        mock_member_data = cache_utilities.RefCell(mock.Mock(cache_utilities.MemberData, has_been_deleted=True))
+        cache_impl._guild_entries = collections.FreezableDict(
+            {
+                snowflakes.Snowflake(1234213): cache_utilities.GuildRecord(
+                    members=collections.FreezableDict({snowflakes.Snowflake(512312354): mock_member_data})
+                )
+            }
+        )
+        cache_impl._build_member = mock.Mock()
+
+        result = cache_impl.get_member(StubModel(1234213), StubModel(512312354))
+
+        assert result is None
+        cache_impl._build_member.assert_not_called()
+
     def test_get_members_view(self, cache_impl):
-        mock_member_data_1 = cache_utilities.RefCell(object())
-        mock_member_data_2 = cache_utilities.RefCell(object())
-        mock_member_data_3 = cache_utilities.RefCell(object())
-        mock_member_data_4 = cache_utilities.RefCell(object())
-        mock_member_data_5 = cache_utilities.RefCell(object())
+        mock_member_data_1 = cache_utilities.RefCell(mock.Mock(cache_utilities.MemberData, has_been_deleted=False))
+        mock_member_data_2 = cache_utilities.RefCell(mock.Mock(cache_utilities.MemberData, has_been_deleted=False))
+        mock_member_data_3 = cache_utilities.RefCell(mock.Mock(cache_utilities.MemberData, has_been_deleted=False))
+        mock_member_data_4 = cache_utilities.RefCell(mock.Mock(cache_utilities.MemberData, has_been_deleted=False))
+        mock_member_data_5 = cache_utilities.RefCell(mock.Mock(cache_utilities.MemberData, has_been_deleted=False))
+        mock_deleted_member_data_1 = cache_utilities.RefCell(
+            mock.Mock(cache_utilities.MemberData, has_been_deleted=True)
+        )
+        mock_deleted_member_data_2 = cache_utilities.RefCell(
+            mock.Mock(cache_utilities.MemberData, has_been_deleted=True)
+        )
         mock_member_1 = object()
         mock_member_2 = object()
         mock_member_3 = object()
@@ -2170,10 +2194,17 @@ class TestCacheImpl:
                 snowflakes.Snowflake(543123): cache_utilities.GuildRecord(),
                 snowflakes.Snowflake(54123123): cache_utilities.GuildRecord(
                     members=collections.FreezableDict(
-                        {snowflakes.Snowflake(321): mock_member_data_1, snowflakes.Snowflake(6324): mock_member_data_2}
+                        {
+                            snowflakes.Snowflake(321): mock_member_data_1,
+                            snowflakes.Snowflake(6324): mock_member_data_2,
+                            snowflakes.Snowflake(9999): mock_deleted_member_data_1,
+                        }
                     )
                 ),
                 snowflakes.Snowflake(54234): cache_utilities.GuildRecord(members=collections.FreezableDict({})),
+                snowflakes.Snowflake(65432): cache_utilities.GuildRecord(
+                    members=collections.FreezableDict({snowflakes.Snowflake(8888): mock_deleted_member_data_2})
+                ),
                 snowflakes.Snowflake(783452): cache_utilities.GuildRecord(
                     members=collections.FreezableDict(
                         {
