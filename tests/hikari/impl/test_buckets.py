@@ -170,6 +170,17 @@ class TestRESTBucket:
         super_acquire.assert_awaited_once_with()
         global_ratelimit.acquire.assert_awaited_once_with()
 
+    @pytest.mark.asyncio
+    async def test_cancelled_acquire_releases_in_transit_request(self, compiled_route):
+        global_ratelimit = mock.Mock(reset_at=None, acquire=mock.AsyncMock(side_effect=asyncio.CancelledError))
+        bucket = buckets.RESTBucket(buckets.UNKNOWN_HASH, compiled_route, global_ratelimit, 60)
+        bucket.resolve("bucket", remaining=1, limit=2, reset_at=time.time() + 10, reset_after=10)
+
+        with pytest.raises(asyncio.CancelledError):
+            await bucket.acquire()
+
+        assert bucket._in_transit == 0
+
     def test_resolve_when_not_unknown(self, compiled_route):
         bucket = buckets.RESTBucket("spaghetti", compiled_route, mock.Mock(), float("inf"))
         bucket._is_unknown = False
