@@ -69,6 +69,31 @@ if typing.TYPE_CHECKING:
 
 _LOGGER: typing.Final[logging.Logger] = logging.getLogger("hikari.event_manager")
 
+_GUILD_CACHE_COMPONENTS: typing.Final[config.CacheComponents] = (
+    config.CacheComponents.GUILDS
+    | config.CacheComponents.GUILD_CHANNELS
+    | config.CacheComponents.EMOJIS
+    | config.CacheComponents.GUILD_STICKERS
+    | config.CacheComponents.INVITES
+    | config.CacheComponents.ROLES
+    | config.CacheComponents.PRESENCES
+    | config.CacheComponents.VOICE_STATES
+    | config.CacheComponents.MEMBERS
+    | config.CacheComponents.GUILD_THREADS
+)
+
+
+def _clear_guild_entities(cache: cache_.MutableCache, guild_id: snowflakes.Snowflake) -> None:
+    cache.clear_voice_states_for_guild(guild_id)
+    cache.clear_invites_for_guild(guild_id)
+    cache.clear_members_for_guild(guild_id)
+    cache.clear_presences_for_guild(guild_id)
+    cache.clear_guild_channels_for_guild(guild_id)
+    cache.clear_threads_for_guild(guild_id)
+    cache.clear_emojis_for_guild(guild_id)
+    cache.clear_stickers_for_guild(guild_id)
+    cache.clear_roles_for_guild(guild_id)
+
 
 def _fixed_size_nonce() -> str:
     # This generates nonces of length 28 for use in member chunking.
@@ -123,14 +148,24 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
     def _cache_enabled_for(self, components: config.CacheComponents, /) -> bool:
         return self._cache is not None and (self._cache.settings.components & components) == components
 
-    @event_manager_base.filtered(shard_events.ShardReadyEvent, config.CacheComponents.ME)
+    @event_manager_base.filtered(shard_events.ShardReadyEvent, config.CacheComponents.ME | _GUILD_CACHE_COMPONENTS)
     def on_ready(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#ready for more info."""
-        # TODO: cache unavailable guilds on startup, I didn't bother for the time being.
         event = self._event_factory.deserialize_ready_event(shard, payload)
 
         if self._cache:
             self._cache.update_me(event.my_user)
+            unavailable_guilds = set(event.unavailable_guilds)
+            for guild_id in self._cache.get_guild_record_ids():
+                if snowflakes.calculate_shard_id(shard.shard_count, guild_id) != shard.id:
+                    continue
+
+                if guild_id in unavailable_guilds:
+                    self._cache.set_guild_availability(guild_id, False)
+                else:
+                    self._cache.delete_guild(guild_id)
+
+                _clear_guild_entities(self._cache, guild_id)
 
         self.dispatch(event)
 
@@ -336,7 +371,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         if self._cache:
             if guild:
-                self._cache.update_guild(guild)
+                self._cache.set_guild(guild)
 
             if channels:
                 self._cache.clear_guild_channels_for_guild(guild_id)
@@ -486,16 +521,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
             self.dispatch(event)
 
     @event_manager_base.filtered(
-        (guild_events.GuildLeaveEvent, guild_events.GuildUnavailableEvent),
-        config.CacheComponents.GUILDS
-        | config.CacheComponents.GUILD_CHANNELS
-        | config.CacheComponents.EMOJIS
-        | config.CacheComponents.GUILD_STICKERS
-        | config.CacheComponents.ROLES
-        | config.CacheComponents.PRESENCES
-        | config.CacheComponents.VOICE_STATES
-        | config.CacheComponents.MEMBERS
-        | config.CacheComponents.GUILD_THREADS,
+        (guild_events.GuildLeaveEvent, guild_events.GuildUnavailableEvent), _GUILD_CACHE_COMPONENTS
     )
     def on_guild_delete(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-delete for more info."""
@@ -512,15 +538,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
                 guild_id = snowflakes.Snowflake(payload["id"])
                 #  TODO: this doesn't work in all intent scenarios
                 old = self._cache.delete_guild(guild_id)
-                self._cache.clear_voice_states_for_guild(guild_id)
-                self._cache.clear_invites_for_guild(guild_id)
-                self._cache.clear_members_for_guild(guild_id)
-                self._cache.clear_presences_for_guild(guild_id)
-                self._cache.clear_guild_channels_for_guild(guild_id)
-                self._cache.clear_threads_for_guild(guild_id)
-                self._cache.clear_emojis_for_guild(guild_id)
-                self._cache.clear_stickers_for_guild(guild_id)
-                self._cache.clear_roles_for_guild(guild_id)
+                _clear_guild_entities(self._cache, guild_id)
 
             event = self._event_factory.deserialize_guild_leave_event(shard, payload, old_guild=old)
 

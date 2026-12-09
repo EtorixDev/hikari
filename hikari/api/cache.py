@@ -977,6 +977,20 @@ class MutableCache(Cache, abc.ABC):
             The object of the sticker to add to the cache.
         """
 
+    def get_guild_record_ids(self) -> typing.Collection[snowflakes.Snowflake]:
+        """Get a snapshot of guild IDs with cached guild objects or guild-scoped entries."""
+        guild_ids = set(self.get_guilds_view())
+        guild_ids.update(self.get_members_view())
+        guild_ids.update(self.get_presences_view())
+        guild_ids.update(self.get_voice_states_view())
+        guild_ids.update(channel.guild_id for channel in self.get_guild_channels_view().values())
+        guild_ids.update(thread.guild_id for thread in self.get_threads_view().values())
+        guild_ids.update(role.guild_id for role in self.get_roles_view().values())
+        guild_ids.update(sticker.guild_id for sticker in self.get_stickers_view().values())
+        guild_ids.update(emoji.guild_id for emoji in self.get_emojis_view().values() if emoji.guild_id is not None)
+        guild_ids.update(invite.guild_id for invite in self.get_invites_view().values() if invite.guild_id is not None)
+        return guild_ids
+
     @abc.abstractmethod
     def clear_guilds(self) -> CacheView[snowflakes.Snowflake, guilds.GatewayGuild]:
         """Remove all the guild objects from the cache.
