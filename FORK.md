@@ -7,6 +7,7 @@
 | Role Hierarchy | `bug/role-hierarchy-order` | Ranks `@everyone` lowest. Among other roles at the same position, the lower role ID ranks higher. |
 | Soft-Deleted Member Lookups | `bug/cache-deleted-members` | Excludes soft-deleted cached members from `get_member` and `get_members_view`. |
 | Voice-State Member Refcounts | `bug/voice-state-member-refcount` | Tracks member references when voice states change and releases them when a channel's voice states are cleared. |
+| Shard Ready Cache | `bug/ready-guild-cache` | On a fresh READY, marks listed cached guilds unavailable, removes departed guilds, and clears guild-scoped entries for that shard before replay. |
 | Typing Indicator Cleanup | `bug/typing-indicator-cleanup` | Refreshes the typing indicator after the current request finishes and waits for background cleanup before propagating errors or cancellation. |
 | Rate Limit Cancellation | `bug/rate-limit-cancellation` | Skips cancelled waiters in rate-limit queues and releases the REST bucket slot when a request fails to acquire it. |
 | WebReader Cleanup | `bug/web-reader-cleanup` | Avoids exiting unentered request contexts on entry failure, handles `BaseException`, and guarantees session closure. |

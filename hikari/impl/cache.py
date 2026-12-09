@@ -455,6 +455,10 @@ class CacheImpl(cache.MutableCache):
         return self._guild_entries[guild_id]
 
     @typing_extensions.override
+    def get_guild_record_ids(self) -> typing.Collection[snowflakes.Snowflake]:
+        return tuple(self._guild_entries)
+
+    @typing_extensions.override
     def clear_guilds(self) -> cache.CacheView[snowflakes.Snowflake, guilds.GatewayGuild]:
         if not self._is_cache_enabled_for(config_api.CacheComponents.GUILDS):
             return cache_utility.EmptyCacheView()

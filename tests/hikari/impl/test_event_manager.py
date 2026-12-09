@@ -32,8 +32,10 @@ from hikari import channels
 from hikari import errors
 from hikari import intents
 from hikari import presences
+from hikari.api import cache as cache_api
 from hikari.api import event_factory as event_factory_
 from hikari.events import guild_events
+from hikari.impl import cache as cache_impl
 from hikari.impl import config
 from hikari.impl import event_manager
 from hikari.internal import time
@@ -100,7 +102,8 @@ class TestEventManagerImpl:
 
     def test_on_ready_stateful(self, event_manager_impl, shard, event_factory):
         payload = {}
-        event = mock.Mock(my_user=mock.Mock())
+        event = mock.Mock(my_user=mock.Mock(), unavailable_guilds=[])
+        event_manager_impl._cache.get_guild_record_ids.return_value = ()
 
         event_factory.deserialize_ready_event.return_value = event
 
@@ -109,6 +112,94 @@ class TestEventManagerImpl:
         event_manager_impl._cache.update_me.assert_called_once_with(event.my_user)
         event_factory.deserialize_ready_event.assert_called_once_with(shard, payload)
         event_manager_impl.dispatch.assert_called_once_with(event)
+
+    def test_on_ready_reconciles_shard_before_dispatch_and_guild_create_replaces_snapshot(
+        self, event_manager_impl, entity_factory, event_factory
+    ):
+        shard = mock.Mock(id=0, shard_count=2)
+        joined, departed, other_shard, new_guild = (i << 22 for i in (2, 4, 3, 6))
+        settings = config.CacheSettings(components=config.CacheComponents.GUILDS | config.CacheComponents.ROLES)
+        cache = cache_impl.CacheImpl(mock.Mock(), settings)
+        event_manager_impl._cache = cache
+        for guild_id in (joined, departed, other_shard):
+            cache.set_guild(mock.Mock(id=guild_id, member_count=2))
+            cache.set_role(mock.Mock(id=guild_id + 1, guild_id=guild_id))
+
+        event = event_factory.deserialize_ready_event.return_value
+        event.unavailable_guilds = [joined, new_guild]
+
+        def check_ready(dispatched):
+            assert dispatched is event
+            assert cache.get_available_guild(joined) is None
+            assert cache.get_unavailable_guild(joined).member_count == 2
+            assert cache.get_guild(departed) is None
+            assert cache.get_guild(new_guild) is None
+            assert not cache.get_roles_view_for_guild(joined)
+            assert not cache.get_roles_view_for_guild(departed)
+            assert cache.get_available_guild(other_shard).member_count == 2
+            assert cache.get_role(other_shard + 1) is not None
+
+        event_manager_impl.dispatch.side_effect = check_ready
+        event_manager_impl.on_ready(shard, {})
+        event_manager_impl.dispatch.assert_called_once_with(event)
+
+        definition = entity_factory.deserialize_gateway_guild.return_value
+        definition.id = joined
+        definition.guild.return_value = mock.Mock(id=joined, member_count=5)
+        new_role = mock.Mock(id=joined + 2, guild_id=joined)
+        definition.roles.return_value = {new_role.id: new_role}
+
+        event_manager_impl.consume_raw_event("GUILD_CREATE", shard, {"id": str(joined), "unavailable": False})
+
+        assert cache.get_available_guild(joined).member_count == 5
+        assert set(cache.get_roles_view_for_guild(joined)) == {new_role.id}
+
+    @pytest.mark.parametrize("use_default_guild_ids", [False, True])
+    def test_on_ready_with_only_roles_and_no_listeners_or_intents(
+        self, entity_factory, event_factory, use_default_guild_ids
+    ):
+        class CustomCache(cache_impl.CacheImpl):
+            get_guild_record_ids = cache_api.MutableCache.get_guild_record_ids
+
+        cache_type = CustomCache if use_default_guild_ids else cache_impl.CacheImpl
+        cache = cache_type(mock.Mock(), config.CacheSettings(components=config.CacheComponents.ROLES))
+        manager = event_manager.EventManagerImpl(entity_factory, event_factory, intents.Intents.NONE, cache=cache)
+        shard = mock.Mock(id=0, shard_count=2)
+        cache.set_role(mock.Mock(id=42, guild_id=2 << 22))
+        cache.set_role(mock.Mock(id=43, guild_id=3 << 22))
+        event_factory.deserialize_ready_event.return_value.unavailable_guilds = []
+        event_factory.deserialize_ready_event.return_value.dispatches.return_value = ()
+
+        manager.consume_raw_event("RESUMED", shard, {})
+        assert cache.get_role(42) is not None
+
+        manager.consume_raw_event("READY", shard, {})
+        assert cache.get_role(42) is None
+        assert cache.get_role(43) is not None
+
+    def test_on_ready_releases_voice_state_member_references_for_its_shard(self, event_manager_impl, event_factory):
+        settings = config.CacheSettings(components=config.CacheComponents.VOICE_STATES | config.CacheComponents.MEMBERS)
+        cache = cache_impl.CacheImpl(mock.Mock(), settings)
+        event_manager_impl._cache = cache
+        guild_ids = (2 << 22, 3 << 22)
+        user = mock.Mock(id=42)
+        for guild_id in guild_ids:
+            member = mock.Mock(id=user.id, user=user, guild_id=guild_id, role_ids=[])
+            cache.set_member(member)
+            cache.set_voice_state(mock.Mock(guild_id=guild_id, user_id=user.id, member=member))
+
+        event_factory.deserialize_ready_event.return_value.unavailable_guilds = []
+        event_manager_impl.on_ready(mock.Mock(id=0, shard_count=2), {})
+
+        assert cache.get_voice_state(guild_ids[0], user.id) is None
+        assert cache.get_member(guild_ids[0], user.id) is None
+        assert cache.get_member(guild_ids[1], user.id) is not None
+        assert cache.get_user(user.id) is not None
+
+        event_manager_impl.on_ready(mock.Mock(id=1, shard_count=2), {})
+
+        assert cache.get_user(user.id) is None
+        assert not cache.get_guild_record_ids()
 
     def test_on_ready_stateless(self, stateless_event_manager_impl, shard, event_factory):
         payload = {}
@@ -429,7 +520,7 @@ class TestEventManagerImpl:
         event_factory.deserialize_guild_available_event.assert_not_called()
         event_factory.deserialize_guild_join_event.assert_not_called()
 
-        event_manager_impl._cache.update_guild.assert_not_called()
+        event_manager_impl._cache.set_guild.assert_not_called()
         event_manager_impl._cache.clear_guild_channels_for_guild.assert_not_called()
         event_manager_impl._cache.set_guild_channel.assert_not_called()
         event_manager_impl._cache.clear_emojis_for_guild.assert_not_called()
@@ -470,7 +561,7 @@ class TestEventManagerImpl:
             event_factory.deserialize_guild_join_event.assert_called_once_with(shard, payload)
             event = event_factory.deserialize_guild_join_event.return_value
 
-        event_manager_impl._cache.update_guild.assert_not_called()
+        event_manager_impl._cache.set_guild.assert_not_called()
         event_manager_impl._cache.clear_guild_channels_for_guild.assert_not_called()
         event_manager_impl._cache.set_guild_channel.assert_not_called()
         event_manager_impl._cache.clear_threads_for_guild.assert_not_called()
@@ -513,7 +604,7 @@ class TestEventManagerImpl:
         entity_factory.deserialize_gateway_guild.assert_called_once_with(
             payload, user_id=shard.get_user_id.return_value
         )
-        event_manager_impl._cache.update_guild.assert_not_called()
+        event_manager_impl._cache.set_guild.assert_not_called()
         event_manager_impl._cache.clear_guild_channels_for_guild.assert_not_called()
         event_manager_impl._cache.set_guild_channel.assert_not_called()
         event_manager_impl._cache.clear_threads_for_guild.assert_not_called()
@@ -570,7 +661,7 @@ class TestEventManagerImpl:
         entity_factory.deserialize_gateway_guild.assert_called_once_with(
             payload, user_id=shard.get_user_id.return_value
         )
-        event_manager_impl._cache.update_guild.assert_called_once_with(gateway_guild.guild.return_value)
+        event_manager_impl._cache.set_guild.assert_called_once_with(gateway_guild.guild.return_value)
         event_manager_impl._cache.clear_guild_channels_for_guild.assert_called_once_with(gateway_guild.id)
         event_manager_impl._cache.set_guild_channel.assert_has_calls([mock.call("channel1"), mock.call("channel2")])
         event_manager_impl._cache.clear_threads_for_guild.assert_called_once_with(gateway_guild.id)
