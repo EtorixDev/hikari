@@ -897,7 +897,7 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -908,7 +908,7 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -922,7 +922,7 @@ class Member(users.User):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the avatar is animated or not.
@@ -967,7 +967,7 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -978,7 +978,7 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -992,7 +992,7 @@ class Member(users.User):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the banner is animated or not.
@@ -1532,7 +1532,7 @@ class Role(PartialRole):
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -1545,7 +1545,7 @@ class Role(PartialRole):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -1644,7 +1644,7 @@ class PartialApplication(snowflakes.Unique):
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -1657,7 +1657,7 @@ class PartialApplication(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -1957,7 +1957,7 @@ class PartialGuild(snowflakes.Unique):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -1971,7 +1971,7 @@ class PartialGuild(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the icon is animated or not.
@@ -3107,7 +3107,7 @@ class GuildPreview(PartialGuild):
     def make_discovery_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -3120,7 +3120,7 @@ class GuildPreview(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -3157,7 +3157,7 @@ class GuildPreview(PartialGuild):
     def make_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -3170,7 +3170,7 @@ class GuildPreview(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -3445,7 +3445,7 @@ class Guild(PartialGuild):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -3459,7 +3459,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the banner is animated or not.
@@ -3496,7 +3496,7 @@ class Guild(PartialGuild):
     def make_discovery_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -3509,7 +3509,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -3546,7 +3546,7 @@ class Guild(PartialGuild):
     def make_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -3559,7 +3559,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size

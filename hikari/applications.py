@@ -575,7 +575,7 @@ class TeamMember(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -587,7 +587,7 @@ class TeamMember(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -634,7 +634,7 @@ class Team(snowflakes.Unique):
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -647,7 +647,7 @@ class Team(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -696,7 +696,7 @@ class InviteApplication(guilds.PartialApplication):
     def make_cover_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -709,7 +709,7 @@ class InviteApplication(guilds.PartialApplication):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -892,7 +892,7 @@ class Application(guilds.PartialApplication):
     def make_cover_image_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -905,7 +905,7 @@ class Application(guilds.PartialApplication):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
