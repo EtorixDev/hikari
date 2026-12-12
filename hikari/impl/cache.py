@@ -651,7 +651,7 @@ class CacheImpl(cache.MutableCache):
         threads: dict[snowflakes.Snowflake, channels_.GuildThreadChannel] = {}
         for thread in map(self._guild_thread_entries.__getitem__, tuple(guild_record.threads)):
             if thread.parent_id == channel_id:
-                del self._guild_thread_entries[thread.id]
+                threads[thread.id] = self._guild_thread_entries.pop(thread.id)
                 guild_record.threads.remove(thread.id)
 
         if not guild_record.threads:

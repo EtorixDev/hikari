@@ -75,6 +75,7 @@ _GUILD_CACHE_COMPONENTS: typing.Final[config.CacheComponents] = (
     | config.CacheComponents.EMOJIS
     | config.CacheComponents.GUILD_STICKERS
     | config.CacheComponents.INVITES
+    | config.CacheComponents.MESSAGES
     | config.CacheComponents.ROLES
     | config.CacheComponents.PRESENCES
     | config.CacheComponents.VOICE_STATES
@@ -84,6 +85,7 @@ _GUILD_CACHE_COMPONENTS: typing.Final[config.CacheComponents] = (
 
 
 def _clear_guild_entities(cache: cache_.MutableCache, guild_id: snowflakes.Snowflake) -> None:
+    cache.clear_messages_for_guild(guild_id)
     cache.clear_voice_states_for_guild(guild_id)
     cache.clear_invites_for_guild(guild_id)
     cache.clear_members_for_guild(guild_id)
@@ -203,7 +205,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
     @event_manager_base.filtered(
         channel_events.GuildChannelDeleteEvent,
-        config.CacheComponents.GUILD_CHANNELS | config.CacheComponents.GUILD_THREADS,
+        config.CacheComponents.GUILD_CHANNELS | config.CacheComponents.GUILD_THREADS | config.CacheComponents.MESSAGES,
     )
     def on_channel_delete(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#channel-delete for more info."""
@@ -211,7 +213,10 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         if self._cache:
             self._cache.delete_guild_channel(event.channel.id)
-            self._cache.clear_threads_for_channel(event.guild_id, event.channel.id)
+            self._cache.clear_messages_for_channel(event.channel.id)
+            threads = self._cache.clear_threads_for_channel(event.guild_id, event.channel.id)
+            for thread_id in threads:
+                self._cache.clear_messages_for_channel(thread_id)
 
         self.dispatch(event)
 
@@ -260,13 +265,16 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(channel_events.GuildThreadDeleteEvent, config.CacheComponents.GUILD_THREADS)
+    @event_manager_base.filtered(
+        channel_events.GuildThreadDeleteEvent, config.CacheComponents.GUILD_THREADS | config.CacheComponents.MESSAGES
+    )
     def on_thread_delete(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#thread-delete for more info."""
         event = self._event_factory.deserialize_guild_thread_delete_event(shard, payload)
 
         if self._cache:
             self._cache.delete_thread(event.thread_id)
+            self._cache.clear_messages_for_channel(event.thread_id)
 
         self.dispatch(event)
 

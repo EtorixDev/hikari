@@ -1268,6 +1268,16 @@ class TestCacheImpl:
     @pytest.mark.skip(reason="TODO")
     def test_update_guild(self, cache_impl): ...
 
+    def test_clear_threads_for_channel_returns_only_removed_threads(self, cache_impl):
+        cache_impl.set_thread(mock.Mock(id=101, guild_id=1, parent_id=10))
+        cache_impl.set_thread(mock.Mock(id=102, guild_id=1, parent_id=20))
+
+        removed = cache_impl.clear_threads_for_channel(1, 10)
+
+        assert set(removed) == {101}
+        assert cache_impl.get_thread(101) is None
+        assert cache_impl.get_thread(102).parent_id == 20
+
     @pytest.mark.skip(reason="TODO")
     def test_clear_guild_channels(self, cache_impl): ...
 
