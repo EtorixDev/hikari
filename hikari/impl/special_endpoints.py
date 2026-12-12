@@ -2039,6 +2039,12 @@ class SelectOptionBuilder(special_endpoints.SelectOptionBuilder):
         return data
 
 
+def _validate_select_defaults(menu: special_endpoints.SelectMenuBuilder, _: object, values: object) -> None:
+    if menu.type == component_models.ComponentType.TEXT_SELECT_MENU and values is not undefined.UNDEFINED:
+        msg = "Set is_default on individual text options instead of setting default_values"
+        raise ValueError(msg)
+
+
 @attrs_extensions.with_copy
 @attrs.define(kw_only=True, weakref_slot=False)
 class SelectMenuBuilder(special_endpoints.SelectMenuBuilder):
@@ -2053,7 +2059,7 @@ class SelectMenuBuilder(special_endpoints.SelectMenuBuilder):
     _is_disabled: bool = attrs.field(alias="is_disabled", default=False)
     _is_required: undefined.UndefinedOr[bool] = attrs.field(alias="is_required", default=undefined.UNDEFINED)
     _default_values: undefined.UndefinedOr[typing.Sequence[special_endpoints.SelectMenuDefaultValueT]] = attrs.field(
-        alias="default_values", default=undefined.UNDEFINED
+        alias="default_values", default=undefined.UNDEFINED, validator=_validate_select_defaults
     )
 
     @property
@@ -2093,8 +2099,8 @@ class SelectMenuBuilder(special_endpoints.SelectMenuBuilder):
 
     @property
     @typing_extensions.override
-    def min_values(self) -> int:
-        return 0 if self._min_values is undefined.UNDEFINED else self._min_values
+    def min_values(self) -> undefined.UndefinedOr[int]:
+        return self._min_values
 
     @property
     @typing_extensions.override
@@ -2149,19 +2155,16 @@ class SelectMenuBuilder(special_endpoints.SelectMenuBuilder):
         data.put("id", self._id)
         data.put("placeholder", self._placeholder)
         data.put("max_values", self._max_values)
-        if self._type != component_models.ComponentType.TEXT_SELECT_MENU:
-            data.put_array(
-                "default_values",
-                self._default_values,
-                conversion=lambda pair: {"id": str(int(pair[0])), "type": pair[1]},
-            )
+        data.put_array(
+            "default_values", self._default_values, conversion=lambda pair: {"id": str(int(pair[0])), "type": pair[1]}
+        )
 
         if in_label:
             data.put("required", self._is_required)
             data.put("min_values", self._min_values)
         else:
             data.put("disabled", self._is_disabled)
-            data.put("min_values", self.min_values)
+            data.put("min_values", 0 if self._min_values is undefined.UNDEFINED else self._min_values)
 
         return data, []
 
