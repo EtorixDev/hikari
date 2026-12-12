@@ -1046,22 +1046,27 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.INVITES):
             return
 
+        previous = self._invite_entries.get(invite.code)
+        if previous is not None and previous.guild_id != invite.guild_id:
+            self.delete_invite(invite.code)
+            previous = None
+
         inviter: cache_utility.RefCell[users.User] | None = None
         if invite.inviter:
             inviter = self._set_user(invite.inviter)
-            if invite.code not in self._invite_entries:
-                self._increment_ref_count(inviter)
+            self._increment_ref_count(inviter)
 
         target_user: cache_utility.RefCell[users.User] | None = None
         if invite.target_user:
             target_user = self._set_user(invite.target_user)
-            if invite.code not in self._invite_entries:
-                self._increment_ref_count(target_user)
+            self._increment_ref_count(target_user)
 
         self._invite_entries[invite.code] = cache_utility.InviteData.build_from_entity(
             invite, inviter=inviter, target_user=target_user
         )
-        if invite.guild_id:
+        if previous is not None:
+            self._remove_invite_users(previous)
+        elif invite.guild_id is not None:
             guild_entry = self._get_or_create_guild_record(invite.guild_id)
 
             if guild_entry.invites is None:

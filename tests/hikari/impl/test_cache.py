@@ -1807,6 +1807,29 @@ class TestCacheImpl:
         assert result == {}
         cache_impl._build_invite.assert_not_called()
 
+    def test_updating_invite_keeps_one_guild_entry_and_releases_users_on_clear(self, cache_impl):
+        inviter = mock.MagicMock(users.User, id=snowflakes.Snowflake(123))
+        invite = mock.Mock(
+            invites.InviteWithMetadata,
+            code="example",
+            guild_id=456,
+            inviter=inviter,
+            target_user=None,
+            roles=(),
+            role_ids=(),
+            max_age=None,
+            uses=1,
+        )
+        cache_impl.set_invite(invite)
+        invite.uses = 2
+        cache_impl.update_invite(invite)
+
+        removed = cache_impl.clear_invites_for_guild(456)
+
+        assert removed["example"].uses == 2
+        assert cache_impl.get_invite("example") is None
+        assert cache_impl.get_user(inviter.id) is None
+
     def test_update_invite(self, cache_impl):
         mock_old_invite = mock.Mock(invites.InviteWithMetadata)
         mock_new_invite = mock.Mock(invites.InviteWithMetadata)
