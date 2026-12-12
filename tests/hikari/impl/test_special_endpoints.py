@@ -21,7 +21,6 @@
 from __future__ import annotations
 
 import asyncio
-import gc
 import typing
 
 import mock
@@ -82,52 +81,78 @@ class TestTypingIndicator:
         assert task.done()
 
     @pytest.mark.asyncio
-    async def test___aexit___propagates_task_exception_without_leaking_waiter(self):
-        loop = asyncio.get_running_loop()
-        loop_errors = []
-        previous_handler = loop.get_exception_handler()
-        loop.set_exception_handler(lambda _loop, context: loop_errors.append(context))
+    async def test___aexit___propagates_request_error_without_starting_refresh_wait(self):
+        request_call = mock.AsyncMock(side_effect=RuntimeError("typing failed"))
+        rest_close_event = asyncio.Event()
+        rest_close_event.wait = mock.AsyncMock()
+        indicator = special_endpoints.TypingIndicator(request_call, 123, rest_close_event)
 
-        try:
-            failure = RuntimeError("typing failed")
-            request_call = mock.AsyncMock(side_effect=failure)
-            rest_close_event = asyncio.Event()
-            rest_close_event.wait = mock.AsyncMock(
-                side_effect=AssertionError("wait should not run after request error")
-            )
-            indicator = special_endpoints.TypingIndicator(request_call, 123, rest_close_event)
+        with pytest.raises(RuntimeError, match="typing failed"):
+            async with indicator:
+                await asyncio.sleep(0)
 
-            with pytest.raises(RuntimeError, match="typing failed"):
-                async with indicator:
-                    await asyncio.sleep(0)
-
-            indicator = None
-            gc.collect()
-            assert loop_errors == []
-        finally:
-            loop.set_exception_handler(previous_handler)
+        rest_close_event.wait.assert_not_awaited()
 
     @pytest.mark.asyncio
-    async def test___aexit___retrieves_task_exception_when_body_raises(self):
+    async def test___aexit___retrieves_task_exception_when_body_raises(self, typing_indicator):
+        indicator = typing_indicator()
+        indicator._task = mock.Mock(done=mock.Mock(return_value=True), cancelled=mock.Mock(return_value=False))
+        indicator._task.exception.return_value = RuntimeError("typing failed")
+
+        await indicator.__aexit__(ValueError, ValueError("body failed"), None)
+
+        indicator._task.exception.assert_called_once_with()
+
+    @pytest.mark.asyncio
+    async def test___aexit___finishes_request_cleanup_before_propagating_cancellation(self):
+        started = asyncio.Event()
+        cleaning_up = asyncio.Event()
+        finish = asyncio.Event()
+
+        async def request_call(_route):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaning_up.set()
+                await finish.wait()
+
+        async def run():
+            async with special_endpoints.TypingIndicator(request_call, 123, asyncio.Event()):
+                await started.wait()
+
+        task = asyncio.create_task(run())
+        await asyncio.wait_for(cleaning_up.wait(), timeout=1)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    @pytest.mark.asyncio
+    async def test_slow_request_finishes_before_next_refresh(self):
         loop = asyncio.get_running_loop()
-        loop_errors = []
-        previous_handler = loop.get_exception_handler()
-        loop.set_exception_handler(lambda _loop, context: loop_errors.append(context))
+        now = loop.time
+        elapsed = 0
+        rest_close_event = asyncio.Event()
+        calls = []
 
-        try:
-            request_call = mock.AsyncMock(side_effect=RuntimeError("typing failed"))
-            indicator = special_endpoints.TypingIndicator(request_call, 123, asyncio.Event())
+        async def request_call(_route):
+            nonlocal elapsed
+            calls.append("start")
+            if not elapsed:
+                elapsed = 10
+                await asyncio.sleep(0)
+            else:
+                rest_close_event.set()
+            calls.append("finish")
 
-            with pytest.raises(ValueError, match="body failed"):
-                async with indicator:
-                    await asyncio.sleep(0)
-                    raise ValueError("body failed")
+        indicator = special_endpoints.TypingIndicator(request_call, 123, rest_close_event)
+        with mock.patch.object(loop, "time", side_effect=lambda: now() + elapsed):
+            await asyncio.wait_for(indicator._keep_typing(), timeout=11)
 
-            indicator = None
-            gc.collect()
-            assert loop_errors == []
-        finally:
-            loop.set_exception_handler(previous_handler)
+        assert calls == ["start", "finish", "start", "finish"]
 
 
 class TestChannelRepositioner:
