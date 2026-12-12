@@ -42,7 +42,7 @@ def deserialize_collectibles(payload: data_binding.JSONObject | None) -> users.C
     if raw_nameplate := payload.get("nameplate"):
         nameplate = users.Nameplate(
             sku_id=snowflakes.Snowflake(raw_nameplate["sku_id"]),
-            asset_path=raw_nameplate["asset"],
+            asset=raw_nameplate["asset"],
             label=raw_nameplate["label"],
             palette=users.NameplatePalette(raw_nameplate["palette"]),
         )

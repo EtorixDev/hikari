@@ -512,8 +512,8 @@ class EventFactoryImpl(event_factory.EventFactory):
                 accent_color = colors.Color(raw_accent_color) if raw_accent_color is not None else raw_accent_color
 
             collectibles: undefined.UndefinedNoneOr[user_models.Collectibles] = undefined.UNDEFINED
-            if (raw_collectibles := user_payload.get("collectibles", undefined.UNDEFINED)) is not undefined.UNDEFINED:
-                collectibles = user_payloads.deserialize_collectibles(raw_collectibles)
+            if "collectibles" in user_payload:
+                collectibles = user_payloads.deserialize_collectibles(user_payload["collectibles"])
 
             user = user_models.PartialUserImpl(
                 app=self._app,

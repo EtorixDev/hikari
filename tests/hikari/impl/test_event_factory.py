@@ -745,7 +745,7 @@ class TestEventFactoryImpl:
                 user_models.Collectibles(
                     nameplate=user_models.Nameplate(
                         sku_id=snowflakes.Snowflake(123),
-                        asset_path="nameplates/twilight/",
+                        asset="nameplates/twilight/",
                         label="Twilight",
                         palette=user_models.NameplatePalette.COBALT,
                     )

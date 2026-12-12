@@ -432,7 +432,7 @@ class MemberData(BaseData[guilds.Member]):
     guild_id: snowflakes.Snowflake = attrs.field()
     nickname: str | None = attrs.field()
     guild_avatar_decoration: users_.AvatarDecoration | None = attrs.field()
-    guild_collectibles: users_.Collectibles | None = attrs.field()
+    guild_collectibles: users_.Collectibles | None = attrs.field(default=None)
     guild_avatar_hash: str | None = attrs.field()
     guild_banner_hash: str | None = attrs.field()
     role_ids: tuple[snowflakes.Snowflake, ...] = attrs.field()

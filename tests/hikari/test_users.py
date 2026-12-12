@@ -191,19 +191,21 @@ class TestNameplate:
     def obj(self):
         return users.Nameplate(
             sku_id=snowflakes.Snowflake(123),
-            asset_path="/nameplates/nameplates/twilight/",
+            asset="/nameplates/nameplates/twilight/",
             label="COLLECTIBLES_NAMEPLATES_TWILIGHT_A11Y",
             palette=users.NameplatePalette.COBALT,
         )
 
     def test_make_url_defaults_to_webm(self, obj):
-        assert obj.make_url().url == (f"{urls.COLLECTIBLES_ASSET_BASE_URL}/nameplates/nameplates/twilight/asset.webm")
+        assert obj.make_url().url == f"{urls.COLLECTIBLES_ASSET_BASE_URL}/nameplates/nameplates/twilight/asset.webm"
 
     @pytest.mark.parametrize(
         ("file_format", "path"),
         [
             ("WEBM", "asset.webm"),
             ("WEBP", "img.png?format=webp"),
+            ("webp", "img.png?format=webp"),
+            ("AVIF", "img.png?format=avif"),
             ("JPG", "img.png?format=jpeg"),
             ("JPEG", "img.png?format=jpeg"),
             ("PNG", "static.png"),
@@ -215,15 +217,10 @@ class TestNameplate:
             f"{urls.COLLECTIBLES_ASSET_BASE_URL}/nameplates/nameplates/twilight/{path}"
         )
 
-    def test_make_url_is_case_insensitive(self, obj):
-        assert obj.make_url(file_format="webp").url == (
-            f"{urls.COLLECTIBLES_ASSET_BASE_URL}/nameplates/nameplates/twilight/img.png?format=webp"
-        )
-
     def test_make_url_quotes_asset_path_without_quoting_slashes(self):
         nameplate = users.Nameplate(
             sku_id=snowflakes.Snowflake(123),
-            asset_path="/nameplates/custom path/",
+            asset="/nameplates/custom path/",
             label="COLLECTIBLES_NAMEPLATES_CUSTOM_A11Y",
             palette=users.NameplatePalette.COBALT,
         )
@@ -312,6 +309,10 @@ class TestUser:
         route.compile_to_file.assert_called_once_with(
             urls.CDN_URL, user_id=obj.id, hash=obj.avatar_hash, size=4096, file_format="URL", lossless=True
         )
+
+    def test_display_collectibles_property(self, obj):
+        with mock.patch.object(users.User, "collectibles") as collectibles:
+            assert obj.display_collectibles is collectibles
 
     def test_display_avatar_url_when_avatar_url(self, obj):
         with mock.patch.object(users.User, "make_avatar_url") as mock_make_avatar_url:
@@ -421,7 +422,6 @@ class TestPartialUserImpl:
             username="thomm.o",
             global_name=None,
             avatar_decoration=None,
-            collectibles=None,
             avatar_hash=None,
             banner_hash=None,
             accent_color=None,
@@ -430,6 +430,9 @@ class TestPartialUserImpl:
             flags=users.UserFlag.DISCORD_EMPLOYEE,
             primary_guild=None,
         )
+
+    def test_collectibles_when_unset(self, obj):
+        assert obj.collectibles is undefined.UNDEFINED
 
     def test_str_operator(self, obj):
         assert str(obj) == "thomm.o#8637"
@@ -468,7 +471,6 @@ class TestOwnUser:
             username="foobar",
             global_name=None,
             avatar_decoration=None,
-            collectibles=None,
             avatar_hash="69420",
             banner_hash="42069",
             accent_color=123456,
