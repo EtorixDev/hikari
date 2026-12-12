@@ -240,7 +240,7 @@ class ManualRateLimiter(BurstRateLimiter):
 
         while self.queue:
             next_future = self.queue.pop(0)
-            if not next_future.cancelled():
+            if not next_future.done():
                 next_future.set_result(None)
         self.throttle_task = None
 
@@ -427,9 +427,11 @@ class WindowedBurstRateLimiter(BurstRateLimiter):
 
             while self.remaining > 0 and self.queue:
                 future = self.queue.pop(0)
-                if not future.cancelled():
-                    self.remaining -= 1
-                    future.set_result(None)
+                if future.done():
+                    continue
+
+                self.remaining -= 1
+                future.set_result(None)
 
         self.throttle_task = None
 
