@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime
 
+import attrs
 import mock
 import pytest
 
@@ -38,9 +39,11 @@ from hikari import stickers
 from hikari import undefined
 from hikari import users
 from hikari import voices
+from hikari.api import cache as cache_api
 from hikari.api import config as config_api
 from hikari.impl import cache as cache_impl_
 from hikari.impl import config
+from hikari.impl import entity_factory
 from hikari.internal import cache as cache_utilities
 from hikari.internal import collections
 from tests.hikari import hikari_test_helpers
@@ -2992,13 +2995,102 @@ class TestCacheImpl:
         assert result.application_id is None
         assert result.interaction_metadata is None
 
-    @pytest.mark.skip(reason="TODO")
-    def test_clear_messages(self, cache_impl):
-        raise NotImplementedError
+    @pytest.fixture
+    def cached_message(self, cache_impl):
+        mock_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        return messages.Message(
+            app=cache_impl._app,
+            id=snowflakes.Snowflake(32123124),
+            channel_id=snowflakes.Snowflake(3123123123),
+            guild_id=snowflakes.Snowflake(5555555),
+            channel_type=channels.ChannelType.GUILD_TEXT,
+            author=mock_author,
+            actor=None,
+            member=None,
+            content="hello",
+            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC),
+            edited_timestamp=None,
+            is_tts=False,
+            user_mentions=undefined.UNDEFINED,
+            role_mention_ids=undefined.UNDEFINED,
+            channel_mentions=undefined.UNDEFINED,
+            mentions_everyone=undefined.UNDEFINED,
+            attachments=(),
+            embeds=(),
+            poll=None,
+            reactions=(),
+            is_pinned=False,
+            webhook_id=None,
+            type=messages.MessageType.DEFAULT,
+            activity=None,
+            application=None,
+            message_reference=None,
+            message_snapshots=(),
+            flags=messages.MessageFlag.NONE,
+            nonce=None,
+            referenced_message=None,
+            stickers=(),
+            application_id=None,
+            components=(),
+            thread=None,
+            interaction_metadata=None,
+        )
 
-    @pytest.mark.skip(reason="TODO")
-    def test_delete_message(self, cache_impl):
-        raise NotImplementedError
+    def test_clear_messages(self, cache_impl, cached_message):
+        cache_impl.set_message(cached_message)
+        cache_impl.set_message(attrs.evolve(cached_message, id=123, referenced_message=cached_message))
+
+        cleared = cache_impl.clear_messages()
+
+        assert set(cleared) == {123, cached_message.id}
+        assert cleared[123].referenced_message.id == cached_message.id
+        assert not cache_impl.get_messages_view()
+        assert not cache_impl.get_guild_record_ids()
+        assert cache_impl.get_user(cached_message.author.id) is None
+
+    def test_clear_messages_for_guild_includes_referenced_messages_and_preserves_dms(self, cached_message):
+        cache = cache_impl_.CacheImpl(mock.Mock(), config.CacheSettings(max_messages=2))
+        cache.set_message(cached_message)
+        cache.set_message(attrs.evolve(cached_message, id=123, referenced_message=cached_message))
+        cache.set_message(attrs.evolve(cached_message, id=456, guild_id=None, channel_id=789))
+
+        cleared = cache.clear_messages_for_guild(cached_message.guild_id)
+
+        assert set(cleared) == {123, cached_message.id}
+        assert set(cache.get_messages_view()) == {456}
+        assert not cache.get_guild_record_ids()
+        assert cache.get_user(cached_message.author.id) is not None
+
+    @pytest.mark.parametrize("use_default_methods", [False, True])
+    def test_clear_messages_for_channel_preserves_other_channels(self, cache_impl, cached_message, use_default_methods):
+        if use_default_methods:
+
+            class CustomCache(cache_impl_.CacheImpl):
+                clear_messages_for_channel = cache_api.MutableCache.clear_messages_for_channel
+                clear_messages_for_guild = cache_api.MutableCache.clear_messages_for_guild
+
+            cache_impl = CustomCache(mock.Mock(), config.CacheSettings())
+
+        cache_impl.set_message(cached_message)
+        cache_impl.set_message(attrs.evolve(cached_message, id=123, channel_id=456))
+
+        cleared = cache_impl.clear_messages_for_channel(StubModel(456))
+
+        assert set(cleared) == {123}
+        assert set(cache_impl.get_messages_view()) == {cached_message.id}
+        assert set(cache_impl.clear_messages_for_guild(cached_message.guild_id)) == {cached_message.id}
+        assert cache_impl.get_user(cached_message.author.id) is None
+
+    def test_delete_message(self, cache_impl, cached_message):
+        cache_impl.set_message(cached_message)
+        cache_impl.set_message(attrs.evolve(cached_message, id=123, referenced_message=cached_message))
+
+        assert cache_impl.delete_message(cached_message.id) is None
+        assert cache_impl.get_message(123).referenced_message.id == cached_message.id
+        assert cache_impl.delete_message(123).id == 123
+        assert not cache_impl.get_messages_view()
+        assert not cache_impl.get_guild_record_ids()
+        assert cache_impl.get_user(cached_message.author.id) is None
 
     def test_get_message(self, cache_impl):
         mock_message_data = object()
@@ -3050,9 +3142,17 @@ class TestCacheImpl:
             [mock.call(mock_message_data_1), mock.call(mock_message_data_2), mock.call(mock_message_data_3)]
         )
 
-    @pytest.mark.skip(reason="TODO")
-    def test_set_message(self, cache_impl):
-        raise NotImplementedError
+    def test_set_message_releases_replaced_references(self, cache_impl, cached_message):
+        cache_impl.set_message(cached_message)
+        reply = attrs.evolve(cached_message, id=123, referenced_message=cached_message)
+        cache_impl.set_message(reply)
+        cache_impl.delete_message(cached_message.id)
+
+        cache_impl.set_message(attrs.evolve(reply, referenced_message=None))
+
+        assert cache_impl.get_message(cached_message.id) is None
+        assert set(cache_impl.clear_messages_for_guild(cached_message.guild_id)) == {reply.id}
+        assert not cache_impl.get_users_view()
 
     def test_set_and_delete_message_with_actor_ref_counting(self, cache_impl):
         mock_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
@@ -3109,46 +3209,8 @@ class TestCacheImpl:
         assert deleted_message.actor == mock_actor
         assert cache_impl.get_user(mock_actor.id) is None
 
-    def test_set_and_delete_message_without_actor(self, cache_impl):
-        mock_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
-        message = messages.Message(
-            app=cache_impl._app,
-            id=snowflakes.Snowflake(32123124),
-            channel_id=snowflakes.Snowflake(3123123123),
-            guild_id=snowflakes.Snowflake(5555555),
-            channel_type=channels.ChannelType.GUILD_TEXT,
-            author=mock_author,
-            actor=None,
-            member=None,
-            content="hello",
-            timestamp=datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC),
-            edited_timestamp=None,
-            is_tts=False,
-            user_mentions=undefined.UNDEFINED,
-            role_mention_ids=undefined.UNDEFINED,
-            channel_mentions=undefined.UNDEFINED,
-            mentions_everyone=undefined.UNDEFINED,
-            attachments=(),
-            embeds=(),
-            poll=None,
-            reactions=(),
-            is_pinned=False,
-            webhook_id=None,
-            type=messages.MessageType.DEFAULT,
-            activity=None,
-            application=None,
-            message_reference=None,
-            message_snapshots=(),
-            flags=messages.MessageFlag.NONE,
-            nonce=None,
-            referenced_message=None,
-            stickers=(),
-            application_id=None,
-            components=(),
-            thread=None,
-            interaction_metadata=None,
-        )
-
+    def test_set_and_delete_message_without_actor(self, cache_impl, cached_message):
+        message = cached_message
         cache_impl.set_message(message)
 
         cached_message = cache_impl.get_message(message.id)
@@ -3171,9 +3233,25 @@ class TestCacheImpl:
         cache_impl.set_message.assert_called_once_with(message)
         cache_impl.get_message.assert_has_calls([mock.call(45312312), mock.call(45312312)])
 
-    @pytest.mark.skip(reason="TODO")
-    def test_update_message_for_partial_message(self, cache_impl):
-        raise NotImplementedError
+    def test_update_message_for_partial_message(self, cache_impl, cached_message):
+        cache_impl.set_message(cached_message)
+        update = entity_factory.EntityFactoryImpl(cache_impl._app).deserialize_partial_message(
+            {
+                "id": str(cached_message.id),
+                "channel_id": str(cached_message.channel_id),
+                "mentions": [{"id": "222", "username": "alice", "discriminator": "0", "avatar": None}],
+            }
+        )
+        cache_impl.update_message(update)
+        cache_impl.set_message(
+            attrs.evolve(cached_message, id=123, guild_id=None, channel_id=456, author=update.user_mentions[222])
+        )
+
+        cache_impl.clear_messages_for_guild(cached_message.guild_id)
+
+        assert cache_impl.get_user(222) is not None
+        cache_impl.clear_messages()
+        assert not cache_impl.get_users_view()
 
     def test_update_message_for_unknown_partial_message(self, cache_impl):
         message = mock.Mock(messages.PartialMessage, id=snowflakes.Snowflake(2123123123))
@@ -3204,6 +3282,8 @@ class TestCacheImpl:
             ("clear_members", config_api.CacheComponents.MEMBERS, cache_utilities.EmptyCacheView()),
             ("clear_members_for_guild", config_api.CacheComponents.MEMBERS, cache_utilities.EmptyCacheView()),
             ("clear_messages", config_api.CacheComponents.MESSAGES, cache_utilities.EmptyCacheView()),
+            ("clear_messages_for_guild", config_api.CacheComponents.MESSAGES, cache_utilities.EmptyCacheView()),
+            ("clear_messages_for_channel", config_api.CacheComponents.MESSAGES, cache_utilities.EmptyCacheView()),
             ("clear_presences", config_api.CacheComponents.PRESENCES, cache_utilities.EmptyCacheView()),
             ("clear_presences_for_guild", config_api.CacheComponents.PRESENCES, cache_utilities.EmptyCacheView()),
             ("clear_roles", config_api.CacheComponents.ROLES, cache_utilities.EmptyCacheView()),
