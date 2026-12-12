@@ -651,7 +651,7 @@ class CacheImpl(cache.MutableCache):
         threads: dict[snowflakes.Snowflake, channels_.GuildThreadChannel] = {}
         for thread in map(self._guild_thread_entries.__getitem__, tuple(guild_record.threads)):
             if thread.parent_id == channel_id:
-                del self._guild_thread_entries[thread.id]
+                threads[thread.id] = self._guild_thread_entries.pop(thread.id)
                 guild_record.threads.remove(thread.id)
 
         if not guild_record.threads:
@@ -1046,22 +1046,27 @@ class CacheImpl(cache.MutableCache):
         if not self._is_cache_enabled_for(config_api.CacheComponents.INVITES):
             return
 
+        previous = self._invite_entries.get(invite.code)
+        if previous is not None and previous.guild_id != invite.guild_id:
+            self.delete_invite(invite.code)
+            previous = None
+
         inviter: cache_utility.RefCell[users.User] | None = None
         if invite.inviter:
             inviter = self._set_user(invite.inviter)
-            if invite.code not in self._invite_entries:
-                self._increment_ref_count(inviter)
+            self._increment_ref_count(inviter)
 
         target_user: cache_utility.RefCell[users.User] | None = None
         if invite.target_user:
             target_user = self._set_user(invite.target_user)
-            if invite.code not in self._invite_entries:
-                self._increment_ref_count(target_user)
+            self._increment_ref_count(target_user)
 
         self._invite_entries[invite.code] = cache_utility.InviteData.build_from_entity(
             invite, inviter=inviter, target_user=target_user
         )
-        if invite.guild_id:
+        if previous is not None:
+            self._remove_invite_users(previous)
+        elif invite.guild_id is not None:
             guild_entry = self._get_or_create_guild_record(invite.guild_id)
 
             if guild_entry.invites is None:
@@ -1814,62 +1819,93 @@ class CacheImpl(cache.MutableCache):
     def _can_remove_message(self, message: cache_utility.RefCell[cache_utility.MessageData]) -> bool:
         return message.object.id not in self._message_entries and message.ref_count < 1
 
-    def _garbage_collect_message(
-        self,
-        message: cache_utility.RefCell[cache_utility.MessageData],
-        *,
-        decrement: int | None = None,
-        override_ref: bool = False,
-    ) -> cache_utility.RefCell[cache_utility.MessageData] | None:
-        if decrement is not None:
-            self._increment_ref_count(message, -decrement)
-
-        if not self._can_remove_message(message) or override_ref:
-            return None
-
-        self._garbage_collect_user(message.object.author, decrement=1)
-
-        if message.object.actor:
-            self._garbage_collect_user(message.object.actor, decrement=1)
-
-        if message.object.member:
-            guild_record = self._guild_entries.get(message.object.member.object.guild_id)
-            if guild_record:
-                self._garbage_collect_member(guild_record, message.object.member, decrement=1)
-
-        if message.object.referenced_message:
-            self._garbage_collect_message(message.object.referenced_message, decrement=1)
-
-        if message.object.user_mentions:
-            for user in message.object.user_mentions.values():
+    def _release_message_references(self, data: cache_utility.MessageData, /) -> None:
+        self._garbage_collect_user(data.author, decrement=1)
+        if data.actor:
+            self._garbage_collect_user(data.actor, decrement=1)
+        if data.member and (record := self._guild_entries.get(data.member.object.guild_id)):
+            self._garbage_collect_member(record, data.member, decrement=1)
+        if data.user_mentions:
+            for user in data.user_mentions.values():
                 self._garbage_collect_user(user, decrement=1)
+        if data.referenced_message:
+            self._increment_ref_count(data.referenced_message, -1)
 
-        # If we got this far the message won't be in _message_entries as that'd infer that it hasn't been marked as
-        # deleted yet.
-        if message.object.id in self._referenced_messages:
-            del self._referenced_messages[message.object.id]
+    def _garbage_collect_message(self, message: cache_utility.RefCell[cache_utility.MessageData], /) -> bool:
+        if not self._can_remove_message(message):
+            return False
 
-        return message
+        # A chain of replies can outlive the cache's size limit.
+        while True:
+            data = message.object
+            self._referenced_messages.pop(data.id, None)
+            if data.guild_id is not None:
+                record = self._guild_entries.get(data.guild_id)
+                if record and record.message_ids:
+                    record.message_ids.discard(data.id)
+                    if not record.message_ids:
+                        record.message_ids = None
+                        self._remove_guild_record_if_empty(data.guild_id, record)
+
+            self._release_message_references(data)
+            if not data.referenced_message or not self._can_remove_message(data.referenced_message):
+                return True
+
+            message = data.referenced_message
 
     def _on_message_expire(self, message: cache_utility.RefCell[cache_utility.MessageData], /) -> None:
         if not self._garbage_collect_message(message):
             self._referenced_messages[message.object.id] = message
 
+    def _clear_messages(
+        self, message_ids: typing.Iterable[snowflakes.Snowflake], /
+    ) -> cache.CacheView[snowflakes.Snowflake, messages.Message]:
+        # Snapshot before releasing references. Removing a reply can also collect its parent.
+        selected = {
+            message_id: self._message_entries.get(message_id) or self._referenced_messages[message_id]
+            for message_id in message_ids
+        }
+        for message_id, message in selected.items():
+            if self._message_entries.pop(message_id, None) is not None:
+                self._on_message_expire(message)
+
+        removed = {key: cell.object for key, cell in selected.items() if key not in self._referenced_messages}
+        return cache_utility.CacheMappingView(removed, builder=lambda data: data.build_entity(self._app))
+
     @typing_extensions.override
     def clear_messages(self) -> cache.CacheView[snowflakes.Snowflake, messages.Message]:
-        if not self._is_cache_enabled_for(config_api.CacheComponents.MESSAGES) or not self._message_entries:
+        if not self._is_cache_enabled_for(config_api.CacheComponents.MESSAGES):
             return cache_utility.EmptyCacheView()
 
-        # As the only entry which references messages is other messages, this is enough for now.
-        cached_messages = self._message_entries.freeze()
-        self._message_entries.clear()
-        cached_messages.update(self._referenced_messages)
-        self._referenced_messages.clear()
+        return self._clear_messages((*self._message_entries, *self._referenced_messages))
 
-        for message in cached_messages.values():
-            self._garbage_collect_message(message, override_ref=True)
+    @typing_extensions.override
+    def clear_messages_for_guild(
+        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], /
+    ) -> cache.CacheView[snowflakes.Snowflake, messages.Message]:
+        if not self._is_cache_enabled_for(config_api.CacheComponents.MESSAGES):
+            return cache_utility.EmptyCacheView()
 
-        return cache_utility.CacheMappingView(cached_messages, builder=self._build_message)  # type: ignore[type-var]
+        record = self._guild_entries.get(snowflakes.Snowflake(guild))
+        if not record or not record.message_ids:
+            return cache_utility.EmptyCacheView()
+
+        return self._clear_messages(record.message_ids)
+
+    @typing_extensions.override
+    def clear_messages_for_channel(
+        self, channel: snowflakes.SnowflakeishOr[channels_.PartialChannel], /
+    ) -> cache.CacheView[snowflakes.Snowflake, messages.Message]:
+        if not self._is_cache_enabled_for(config_api.CacheComponents.MESSAGES):
+            return cache_utility.EmptyCacheView()
+
+        channel_id = snowflakes.Snowflake(channel)
+        return self._clear_messages(
+            key
+            for entries in (self._message_entries, self._referenced_messages)
+            for key, cell in entries.items()
+            if cell.object.channel_id == channel_id
+        )
 
     @typing_extensions.override
     def delete_message(self, message: snowflakes.SnowflakeishOr[messages.PartialMessage], /) -> messages.Message | None:
@@ -1906,77 +1942,75 @@ class CacheImpl(cache.MutableCache):
         cached_messages.update(self._referenced_messages)
         return cache_utility.CacheMappingView(cached_messages, builder=self._build_message)  # type: ignore[type-var]
 
-    # We rather keep everything we can here inline.
-    def _set_message(  # noqa: PLR0912
-        self, message: messages.Message, /, *, is_reference: bool = True
-    ) -> cache_utility.RefCell[cache_utility.MessageData]:
-        author = self._set_user(message.author)
-        actor = self._set_user(message.actor) if message.actor else None
-        member = self._set_member(message.member) if message.member else None
+    def _retain_message_mentions(
+        self, message: messages.PartialMessage, /
+    ) -> undefined.UndefinedOr[typing.Mapping[snowflakes.Snowflake, cache_utility.RefCell[users.User]]]:
+        if message.user_mentions is undefined.UNDEFINED:
+            return undefined.UNDEFINED
 
-        user_mentions: undefined.UndefinedOr[
-            typing.Mapping[snowflakes.Snowflake, cache_utility.RefCell[users.User]]
-        ] = undefined.UNDEFINED
-        if message.user_mentions is not undefined.UNDEFINED:
-            user_mentions = {user_id: self._set_user(user) for user_id, user in message.user_mentions.items()}
+        mentions = {user_id: self._set_user(user) for user_id, user in message.user_mentions.items()}
+        for user in mentions.values():
+            self._increment_ref_count(user)
 
-        referenced_message: cache_utility.RefCell[cache_utility.MessageData] | None = None
-        if message.referenced_message:
-            reference_id = message.referenced_message.id
-            referenced_message = self._message_entries.get(reference_id) or self._referenced_messages.get(reference_id)
+        return mentions
 
-            if referenced_message:
-                # Since the message is partial, if we don't have it cached, there is nothing we can do about it
-                referenced_message.object.update(message.referenced_message)
+    def _update_message_data(self, data: cache_utility.MessageData, message: messages.PartialMessage, /) -> None:
+        mentions = self._retain_message_mentions(message)
+        if mentions is not undefined.UNDEFINED and data.user_mentions:
+            for user in data.user_mentions.values():
+                self._garbage_collect_user(user, decrement=1)
 
-        # Only increment ref counts if this wasn't previously cached.
-        if message.id not in self._referenced_messages and message.id not in self._message_entries:
-            if actor:
-                self._increment_ref_count(actor)
-
-            if member:
-                self._increment_ref_count(member)
-
-            if referenced_message:
-                self._increment_ref_count(referenced_message)
-
-            if user_mentions is not undefined.UNDEFINED:
-                for user in user_mentions.values():
-                    self._increment_ref_count(user)
-
-        message_data = cache_utility.MessageData.build_from_entity(
-            message,
-            author=author,
-            actor=actor,
-            member=member,
-            user_mentions=user_mentions,
-            referenced_message=referenced_message,
-        )
-
-        # Ensure any previously set message ref cell is in the right place before updating the cache.
-        if not is_reference and message.id in self._referenced_messages:
-            self._message_entries[message.id] = self._referenced_messages.pop(message.id)
-
-        if message.id in self._message_entries:
-            self._message_entries[message.id].object = message_data
-
-        elif not is_reference:
-            self._message_entries[message.id] = cache_utility.RefCell(message_data)
-
-        elif message.id in self._referenced_messages:
-            self._referenced_messages[message.id].object = message_data
-
-        else:
-            self._referenced_messages[message.id] = cache_utility.RefCell(message_data)
-
-        return self._message_entries.get(message.id) or self._referenced_messages[message.id]
+        data.update(message, user_mentions=mentions)
 
     @typing_extensions.override
     def set_message(self, message: messages.Message, /) -> None:
         if not self._is_cache_enabled_for(config_api.CacheComponents.MESSAGES):
             return
 
-        self._set_message(message, is_reference=False)
+        author = self._set_user(message.author)
+        actor = self._set_user(message.actor) if message.actor else None
+        member = self._set_member(message.member) if message.member else None
+
+        referenced_message: cache_utility.RefCell[cache_utility.MessageData] | None = None
+        if message.referenced_message:
+            reference_id = message.referenced_message.id
+            referenced_message = self._message_entries.get(reference_id) or self._referenced_messages.get(reference_id)
+
+        message_data = cache_utility.MessageData.build_from_entity(
+            message,
+            author=author,
+            actor=actor,
+            member=member,
+            user_mentions=self._retain_message_mentions(message),
+            referenced_message=referenced_message,
+        )
+
+        # Acquire the new references before releasing any shared with the old snapshot.
+        self._increment_ref_count(author)
+        if actor:
+            self._increment_ref_count(actor)
+        if member:
+            self._increment_ref_count(member)
+        if referenced_message and message.referenced_message:
+            self._increment_ref_count(referenced_message)
+            self._update_message_data(referenced_message.object, message.referenced_message)
+
+        cell = self._message_entries.get(message.id) or self._referenced_messages.pop(message.id, None)
+        if cell is not None:
+            previous = cell.object
+            cell.object = message_data
+            self._release_message_references(previous)
+            if previous.referenced_message:
+                self._garbage_collect_message(previous.referenced_message)
+        else:
+            cell = cache_utility.RefCell(message_data)
+            if message.guild_id is not None:
+                record = self._get_or_create_guild_record(message.guild_id)
+                if record.message_ids is None:
+                    record.message_ids = collections.SnowflakeSet()
+                record.message_ids.add(message.id)
+
+        self._message_entries[message.id] = cell
 
     @typing_extensions.override
     def update_message(
@@ -1991,19 +2025,6 @@ class CacheImpl(cache.MutableCache):
             self.set_message(message)
 
         elif cached_message_data := self._message_entries.get(message.id) or self._referenced_messages.get(message.id):
-            user_mentions: undefined.UndefinedOr[
-                typing.Mapping[snowflakes.Snowflake, cache_utility.RefCell[users.User]]
-            ] = undefined.UNDEFINED
-            if message.user_mentions is not undefined.UNDEFINED:
-                user_mentions = {user_id: self._set_user(user) for user_id, user in message.user_mentions.items()}
-
-                # We want to ensure that any previously mentioned users are garbage collected if they're no longer
-                # being mentioned.
-                if cached_message_data.object.user_mentions is not undefined.UNDEFINED:
-                    for user_id, user in cached_message_data.object.user_mentions.items():
-                        if user_id not in user_mentions:
-                            self._garbage_collect_user(user, decrement=1)
-
-            cached_message_data.object.update(message, user_mentions=user_mentions)
+            self._update_message_data(cached_message_data.object, message)
 
         return cached_message, self.get_message(message.id)

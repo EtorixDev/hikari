@@ -1002,6 +1002,9 @@ class MutableCache(Cache, abc.ABC):
         guild_ids.update(sticker.guild_id for sticker in self.get_stickers_view().values())
         guild_ids.update(emoji.guild_id for emoji in self.get_emojis_view().values() if emoji.guild_id is not None)
         guild_ids.update(invite.guild_id for invite in self.get_invites_view().values() if invite.guild_id is not None)
+        guild_ids.update(
+            message.guild_id for message in self.get_messages_view().values() if message.guild_id is not None
+        )
         return guild_ids
 
     @abc.abstractmethod
@@ -1746,6 +1749,58 @@ class MutableCache(Cache, abc.ABC):
         CacheView[hikari.snowflakes.Snowflake, hikari.messages.Message]
             A view of message objects that were removed from the cache.
         """
+
+    def _clear_matching_messages(
+        self, matches: typing.Callable[[messages.Message], bool]
+    ) -> CacheView[snowflakes.Snowflake, messages.Message]:
+        # Import here because CacheMappingView inherits from CacheView.
+        from hikari.internal import cache as cache_utility  # noqa: PLC0415
+
+        selected = {key: message for key, message in self.get_messages_view().items() if matches(message)}
+        for message_id in selected:
+            self.delete_message(message_id)
+
+        return cache_utility.CacheMappingView(
+            {key: message for key, message in selected.items() if self.get_message(key) is None}
+        )
+
+    def clear_messages_for_guild(
+        self, guild: snowflakes.SnowflakeishOr[guilds.PartialGuild], /
+    ) -> CacheView[snowflakes.Snowflake, messages.Message]:
+        """Remove cached messages from a guild, including its threads.
+
+        Parameters
+        ----------
+        guild
+            Object or ID of the guild to clear messages for.
+
+        Returns
+        -------
+        CacheView[hikari.snowflakes.Snowflake, hikari.messages.Message]
+            A view of the removed messages, keyed by message ID.
+            Messages still referenced by other cached messages are retained.
+        """
+        guild_id = int(guild)
+        return self._clear_matching_messages(lambda message: message.guild_id == guild_id)
+
+    def clear_messages_for_channel(
+        self, channel: snowflakes.SnowflakeishOr[channels.PartialChannel], /
+    ) -> CacheView[snowflakes.Snowflake, messages.Message]:
+        """Remove cached messages from a single channel or thread.
+
+        Parameters
+        ----------
+        channel
+            Object or ID of the channel to clear messages for.
+
+        Returns
+        -------
+        CacheView[hikari.snowflakes.Snowflake, hikari.messages.Message]
+            A view of the removed messages, keyed by message ID.
+            Messages still referenced by other cached messages are retained.
+        """
+        channel_id = int(channel)
+        return self._clear_matching_messages(lambda message: message.channel_id == channel_id)
 
     @abc.abstractmethod
     def delete_message(self, message: snowflakes.SnowflakeishOr[messages.PartialMessage], /) -> messages.Message | None:

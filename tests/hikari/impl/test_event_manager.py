@@ -37,6 +37,7 @@ from hikari.api import event_factory as event_factory_
 from hikari.events import guild_events
 from hikari.impl import cache as cache_impl
 from hikari.impl import config
+from hikari.impl import entity_factory as entity_factory_impl
 from hikari.impl import event_manager
 from hikari.internal import time
 from tests.hikari import hikari_test_helpers
@@ -201,6 +202,45 @@ class TestEventManagerImpl:
         assert cache.get_user(user.id) is None
         assert not cache.get_guild_record_ids()
 
+    def test_on_ready_clears_only_guild_messages_on_the_ready_shard(self, event_factory):
+        app = mock.Mock()
+        factory = entity_factory_impl.EntityFactoryImpl(app)
+        cache = cache_impl.CacheImpl(app, config.CacheSettings(components=config.CacheComponents.MESSAGES))
+        manager = event_manager.EventManagerImpl(factory, event_factory, intents.Intents.NONE, cache=cache)
+        shard = mock.Mock(id=0, shard_count=2)
+        joined, departed, other_shard = (i << 22 for i in (2, 4, 3))
+        for message_id, guild_id in enumerate((joined, departed, other_shard, None), start=1):
+            payload = {
+                "id": str(message_id),
+                "channel_id": str(message_id + 10),
+                "author": {"id": "42", "username": "test", "discriminator": "0", "avatar": None},
+                "type": 0,
+                "content": "test",
+                "timestamp": "2025-01-01T00:00:00+00:00",
+                "edited_timestamp": None,
+                "pinned": False,
+                "tts": False,
+                "flags": 0,
+                "attachments": [],
+                "embeds": [],
+                "mentions": [],
+                "mention_roles": [],
+                "mention_everyone": False,
+            }
+            if guild_id is not None:
+                payload["guild_id"] = str(guild_id)
+            cache.set_message(factory.deserialize_message(payload))
+
+        event_factory.deserialize_ready_event.return_value.unavailable_guilds = [joined]
+        event_factory.deserialize_ready_event.return_value.dispatches.return_value = ()
+        manager.consume_raw_event("RESUMED", shard, {})
+        assert set(cache.get_messages_view()) == {1, 2, 3, 4}
+        manager.consume_raw_event("READY", shard, {})
+
+        assert set(cache.get_messages_view()) == {3, 4}
+        assert set(cache.get_guild_record_ids()) == {other_shard}
+        assert cache.get_user(42) is not None
+
     def test_on_ready_stateless(self, stateless_event_manager_impl, shard, event_factory):
         payload = {}
 
@@ -283,10 +323,12 @@ class TestEventManagerImpl:
         event = mock.Mock(channel=mock.Mock(id=123))
 
         event_factory.deserialize_guild_channel_delete_event.return_value = event
+        event_manager_impl._cache.clear_threads_for_channel.return_value = {456: mock.Mock()}
 
         event_manager_impl.on_channel_delete(shard, payload)
 
         event_manager_impl._cache.delete_guild_channel.assert_called_once_with(123)
+        assert event_manager_impl._cache.clear_messages_for_channel.call_args_list == [mock.call(123), mock.call(456)]
         event_factory.deserialize_guild_channel_delete_event.assert_called_once_with(shard, payload)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
@@ -413,6 +455,7 @@ class TestEventManagerImpl:
 
         event = event_factory.deserialize_guild_thread_delete_event.return_value
         event_manager_impl._cache.delete_thread.assert_called_once_with(event.thread_id)
+        event_manager_impl._cache.clear_messages_for_channel.assert_called_once_with(event.thread_id)
         event_manager_impl.dispatch.assert_called_once_with(event)
         event_factory.deserialize_guild_thread_delete_event.assert_called_once_with(shard, mock_payload)
 
@@ -935,6 +978,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_guild_delete(shard, payload)
 
         event_manager_impl._cache.delete_guild.assert_called_once_with(123)
+        event_manager_impl._cache.clear_messages_for_guild.assert_called_once_with(123)
         event_manager_impl._cache.clear_voice_states_for_guild.assert_called_once_with(123)
         event_manager_impl._cache.clear_invites_for_guild.assert_called_once_with(123)
         event_manager_impl._cache.clear_members_for_guild.assert_called_once_with(123)
