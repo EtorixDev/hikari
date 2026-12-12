@@ -1557,13 +1557,25 @@ class TestInteractionModalBuilder:
         assert builder.components == [component]
 
     def test_build(self):
-        component = mock.Mock()
-        builder = special_endpoints.InteractionModalBuilder("title", "custom_id").add_component(component)
+        builder = special_endpoints.InteractionModalBuilder("title", "custom_id")
+        builder.add_text_display("Preferences", id=123)
+        builder.add_component(
+            special_endpoints.LabelComponentBuilder(
+                label="Send updates", component=special_endpoints.CheckboxBuilder(custom_id="updates")
+            )
+        )
 
         result, attachments = builder.build(mock.Mock())
         assert result == {
             "type": 9,
-            "data": {"title": "title", "custom_id": "custom_id", "components": [component.build.return_value]},
+            "data": {
+                "title": "title",
+                "custom_id": "custom_id",
+                "components": [
+                    {"type": 10, "content": "Preferences", "id": 123},
+                    {"type": 18, "label": "Send updates", "component": {"type": 23, "custom_id": "updates"}},
+                ],
+            },
         }
         assert attachments == ()
 
@@ -2290,6 +2302,22 @@ class TestTextInput:
         assert text_input.set_label("labeeeel") is text_input
         assert text_input.label == "labeeeel"
 
+    def test_build_without_legacy_label(self):
+        text_input = special_endpoints.TextInputBuilder(custom_id="name", required=False, value="")
+
+        payload, _ = text_input.build()
+
+        assert text_input.label is undefined.UNDEFINED
+        assert payload == {
+            "type": 4,
+            "custom_id": "name",
+            "style": 1,
+            "value": "",
+            "required": False,
+            "min_length": 0,
+            "max_length": 4000,
+        }
+
     def test_set_placeholder(self, text_input):
         assert text_input.set_placeholder("place") is text_input
         assert text_input.placeholder == "place"
@@ -2999,6 +3027,254 @@ class TestModalActionRow:
         mock_component_2.build.assert_called_once_with()
 
         assert attachments == []
+
+
+class TestLabelComponentBuilder:
+    def test_replace_input(self):
+        label = special_endpoints.LabelComponentBuilder(
+            label="Name", description="Optional", component=special_endpoints.TextInputBuilder(custom_id="name"), id=42
+        )
+        checkbox = special_endpoints.CheckboxBuilder(custom_id="notify")
+
+        assert label.set_component(checkbox).set_label("Notify me").set_description(undefined.UNDEFINED) is label
+        assert label.component is checkbox
+        assert label.label == "Notify me"
+        assert label.id == 42
+        assert label.description is undefined.UNDEFINED
+        assert "description" not in label.build()[0]
+
+    def test_build_with_legacy_text_input(self):
+        text_input = special_endpoints.TextInputBuilder(custom_id="name", label="Legacy", id=32)
+        label = special_endpoints.LabelComponentBuilder(
+            label="Name", description="Enter your preferred name.", id=0, component=text_input
+        )
+
+        payload, attachments = label.build()
+
+        assert payload == {
+            "type": 18,
+            "id": 0,
+            "label": "Name",
+            "description": "Enter your preferred name.",
+            "component": {
+                "type": 4,
+                "id": 32,
+                "custom_id": "name",
+                "style": 1,
+                "required": True,
+                "min_length": 0,
+                "max_length": 4000,
+            },
+        }
+        assert attachments == []
+        row = special_endpoints.ModalActionRowBuilder().add_component(text_input)
+        assert row.build()[0]["components"][0]["label"] == "Legacy"
+
+    @pytest.mark.parametrize(
+        ("menu_type", "defaults", "expected"),
+        [
+            (components.ComponentType.USER_SELECT_MENU, [(123, "user")], [{"id": "123", "type": "user"}]),
+            (components.ComponentType.ROLE_SELECT_MENU, [(456, "role")], [{"id": "456", "type": "role"}]),
+            (
+                components.ComponentType.MENTIONABLE_SELECT_MENU,
+                [(snowflakes.Snowflake(123), "user"), (456, "role")],
+                [{"id": "123", "type": "user"}, {"id": "456", "type": "role"}],
+            ),
+        ],
+    )
+    def test_build_with_entity_select_menu(self, menu_type, defaults, expected):
+        menu = special_endpoints.SelectMenuBuilder(
+            type=menu_type, custom_id="notify", is_disabled=True, is_required=False, min_values=0, max_values=2
+        ).set_default_values(defaults)
+        label = special_endpoints.LabelComponentBuilder(label="Notify", component=menu)
+
+        payload, _ = label.build()
+
+        assert payload["component"] == {
+            "type": menu_type,
+            "custom_id": "notify",
+            "min_values": 0,
+            "max_values": 2,
+            "required": False,
+            "default_values": expected,
+        }
+        message_payload, _ = menu.build()
+        assert message_payload["disabled"] is True
+        assert "required" not in message_payload
+        assert message_payload["default_values"] == expected
+
+    def test_build_with_text_select_menu(self):
+        menu = special_endpoints.TextSelectMenuBuilder(custom_id="size", placeholder="Size", is_required=True)
+        menu.add_option("Small", "s", description="Compact", emoji="⭐", is_default=True)
+        menu.add_option("Large", "l")
+
+        payload, _ = special_endpoints.LabelComponentBuilder(label="Size", component=menu).build()
+
+        assert payload["component"] == {
+            "type": 3,
+            "custom_id": "size",
+            "placeholder": "Size",
+            "max_values": 1,
+            "required": True,
+            "options": [
+                {"label": "Small", "value": "s", "description": "Compact", "emoji": {"name": "⭐"}, "default": True},
+                {"label": "Large", "value": "l", "default": False},
+            ],
+        }
+        assert menu.build()[0]["min_values"] == 0
+
+    def test_build_with_channel_select_menu(self):
+        menu = special_endpoints.ChannelSelectMenuBuilder(
+            id=42,
+            custom_id="destination",
+            channel_types=[channels.ChannelType.GUILD_TEXT],
+            default_values=[(123, "channel")],
+        )
+        label = special_endpoints.LabelComponentBuilder(label="Destination", component=menu)
+
+        payload, _ = label.build()
+
+        assert payload["component"] == {
+            "type": 8,
+            "id": 42,
+            "custom_id": "destination",
+            "channel_types": [channels.ChannelType.GUILD_TEXT],
+            "max_values": 1,
+            "default_values": [{"id": "123", "type": "channel"}],
+        }
+
+        menu.set_is_required(False).set_min_values(0).set_default_values([])
+        assert menu.is_required is False
+        assert menu.default_values == []
+        assert label.build()[0]["component"]["default_values"] == []
+        menu.set_is_required(undefined.UNDEFINED).set_min_values(undefined.UNDEFINED).set_default_values(
+            undefined.UNDEFINED
+        )
+        assert {"required", "min_values", "default_values"}.isdisjoint(label.build()[0]["component"])
+
+
+class TestFileUploadComponentBuilder:
+    def test_set_upload_constraints(self):
+        upload = special_endpoints.FileUploadComponentBuilder(custom_id="document", id=12)
+
+        assert upload.set_custom_id("images").set_is_required(False).set_min_values(0).set_max_values(10) is upload
+        assert upload.set_file_types(["image"]) is upload
+        assert upload.id == 12
+        assert upload.custom_id == "images"
+        assert upload.is_required is False
+        assert upload.min_values == 0
+        assert upload.max_values == 10
+        assert upload.file_types == ["image"]
+
+    def test_build(self):
+        upload = special_endpoints.FileUploadComponentBuilder(
+            id=123, custom_id="files", min_values=0, max_values=3, is_required=False, file_types=("image", ".pdf")
+        )
+
+        payload, attachments = upload.build()
+
+        assert payload == {
+            "type": 19,
+            "id": 123,
+            "custom_id": "files",
+            "min_values": 0,
+            "max_values": 3,
+            "required": False,
+            "file_types": ["image", ".pdf"],
+        }
+        assert attachments == ()
+
+    def test_build_without_optional_fields(self):
+        upload = special_endpoints.FileUploadComponentBuilder(custom_id="files")
+
+        assert upload.build()[0] == {"type": 19, "custom_id": "files"}
+        assert upload.set_file_types([]).build()[0]["file_types"] == []
+
+
+class TestGroupOptionBuilder:
+    def test_set_option_fields(self):
+        option = special_endpoints.GroupOptionBuilder("Daily", "day", description="Every day", is_default=True)
+
+        assert (
+            option.set_label("Weekly").set_value("week").set_description(undefined.UNDEFINED).set_is_default(False)
+            is option
+        )
+        assert option.label == "Weekly"
+        assert option.value == "week"
+        assert option.description is undefined.UNDEFINED
+        assert option.is_default is False
+        assert option.build() == {"label": "Weekly", "value": "week", "default": False}
+
+
+class TestRadioGroupBuilder:
+    def test_build(self):
+        options = [special_endpoints.GroupOptionBuilder("Daily", "day", is_default=False)]
+        group = special_endpoints.RadioGroupBuilder(custom_id="frequency", options=options, id=44, is_required=False)
+        group.add_option("Weekly", "week", description="Every Friday", is_default=True)
+
+        payload, attachments = group.build()
+
+        assert len(options) == 1
+        assert group.id == 44
+        assert group.options[0] is options[0]
+        assert group.options[1].is_default is True
+        assert payload == {
+            "type": 21,
+            "id": 44,
+            "custom_id": "frequency",
+            "required": False,
+            "options": [
+                {"label": "Daily", "value": "day", "default": False},
+                {"label": "Weekly", "value": "week", "description": "Every Friday", "default": True},
+            ],
+        }
+        assert attachments == ()
+
+
+class TestCheckboxGroupBuilder:
+    def test_build(self):
+        group = special_endpoints.CheckboxGroupBuilder(custom_id="events")
+        group.add_option("News", "news").add_raw_option(special_endpoints.GroupOptionBuilder("Events", "events"))
+        group.set_custom_id("notifications").set_is_required(False).set_min_values(0).set_max_values(2)
+
+        payload, attachments = group.build()
+
+        assert group.custom_id == "notifications"
+        assert group.is_required is False
+        assert group.min_values == 0
+        assert group.max_values == 2
+        assert payload == {
+            "type": 22,
+            "custom_id": "notifications",
+            "required": False,
+            "min_values": 0,
+            "max_values": 2,
+            "options": [{"label": "News", "value": "news"}, {"label": "Events", "value": "events"}],
+        }
+        assert attachments == ()
+
+    def test_build_without_optional_fields(self):
+        group = special_endpoints.CheckboxGroupBuilder(custom_id="terms").add_option("Accept", "accept")
+
+        assert group.build()[0] == {
+            "type": 22,
+            "custom_id": "terms",
+            "options": [{"label": "Accept", "value": "accept"}],
+        }
+
+
+class TestCheckboxBuilder:
+    def test_build(self):
+        checkbox = special_endpoints.CheckboxBuilder(id=67, custom_id="news", is_default=True)
+        assert checkbox.set_custom_id("updates").set_is_default(False) is checkbox
+
+        payload, attachments = checkbox.build()
+
+        assert checkbox.id == 67
+        assert checkbox.custom_id == "updates"
+        assert checkbox.is_default is False
+        assert payload == {"type": 23, "id": 67, "custom_id": "updates", "default": False}
+        assert attachments == ()
 
 
 class TestPollBuilder:

@@ -794,7 +794,7 @@ class RESTClientImpl(rest_api.RESTClient):
         *,
         query: data_binding.StringMapBuilder | None = None,
         form_builder: data_binding.URLEncodedFormBuilder | None = None,
-        json: data_binding.JSONObjectBuilder | data_binding.JSONArray | None = None,
+        json: data_binding.JSONObject | data_binding.JSONArray | None = None,
         reason: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         auth: undefined.UndefinedNoneOr[str] = undefined.UNDEFINED,
     ) -> data_binding.JSONObject | data_binding.JSONArray | None:
@@ -5083,25 +5083,15 @@ class RESTClientImpl(rest_api.RESTClient):
         component: undefined.UndefinedOr[special_endpoints.ComponentBuilder] = undefined.UNDEFINED,
         components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
     ) -> base_interactions.InteractionCallbackResponse:
-        if undefined.all_undefined(component, components) or not undefined.any_undefined(component, components):
-            msg = "Must specify exactly only one of 'component' or 'components'"
+        if component is not undefined.UNDEFINED and components is undefined.UNDEFINED:
+            components = (component,)
+        elif component is not undefined.UNDEFINED or components is undefined.UNDEFINED:
+            msg = "Specify exactly one of 'component' or 'components'"
             raise ValueError(msg)
 
-        if component:
-            components = (component,)
-
         route = routes.POST_INTERACTION_RESPONSE.compile(interaction=interaction, token=token)
-
-        data = data_binding.JSONObjectBuilder()
-        data.put("title", title)
-        data.put("custom_id", custom_id)
-        # Component builders return a tuple of (payload, files), but we only care about
-        # the payload, as there is no way to upload anything to a modal
-        data.put_array("components", components, conversion=lambda c: c.build()[0])
-
-        body = data_binding.JSONObjectBuilder()
-        body.put("type", base_interactions.ResponseType.MODAL)
-        body.put("data", data)
+        builder = special_endpoints_impl.InteractionModalBuilder(title, custom_id, components=list(components))
+        body, _ = builder.build(self._entity_factory)
 
         query = data_binding.StringMapBuilder()
         query.put("with_response", True)

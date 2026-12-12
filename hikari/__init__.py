@@ -122,6 +122,7 @@ from hikari.invites import *
 from hikari.iterators import *
 from hikari.locales import *
 from hikari.messages import *
+from hikari.modals import *
 from hikari.monetization import *
 from hikari.permissions import *
 from hikari.polls import *

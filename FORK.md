@@ -3,6 +3,7 @@
 | Feature | Branch | Change |
 | --- | --- | --- |
 | Nameplates | [`feat/nameplates`](https://github.com/EtorixDev/hikari/tree/feat/nameplates) | Exposes global and guild collectibles, resolves display precedence, and builds nameplate asset URLs. |
+| Modal Components | [`feat/modal-components`](https://github.com/EtorixDev/hikari/tree/feat/modal-components) | Builds and reads labeled inputs, selects, file uploads, radio groups, checkboxes, and text displays. Resolves selected entities and attachments. |
 | Role Hierarchy | [`bug/role-hierarchy-order`](https://github.com/EtorixDev/hikari/tree/bug/role-hierarchy-order) | Ranks `@everyone` lowest. Among other roles at the same position, the lower role ID ranks higher. |
 | Soft-Deleted Member Lookups | [`bug/cache-deleted-members`](https://github.com/EtorixDev/hikari/tree/bug/cache-deleted-members) | Excludes soft-deleted cached members from `get_member` and `get_members_view`. |
 | Voice-State Member Refcounts | [`bug/voice-state-member-refcount`](https://github.com/EtorixDev/hikari/tree/bug/voice-state-member-refcount) | Tracks member references when voice states change and releases them when a channel's voice states are cleared. |

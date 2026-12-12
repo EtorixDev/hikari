@@ -146,7 +146,8 @@ class ResponseType(int, enums.Enum):
 
     This is valid for the following interaction types:
 
-    * [`hikari.interactions.base_interactions.InteractionType.MODAL_SUBMIT`][]
+    * [`hikari.interactions.base_interactions.InteractionType.APPLICATION_COMMAND`][]
+    * [`hikari.interactions.base_interactions.InteractionType.MESSAGE_COMPONENT`][]
     """
 
     LAUNCH_ACTIVITY = 12
@@ -773,9 +774,10 @@ class ModalResponseMixin(PartialInteraction):
         custom_id
             Developer set custom ID used for identifying interactions with this modal.
         component
-            A component builder to send in this modal.
+            A single label, text display, or legacy action row.
         components
-            A sequence of component builders to send in this modal.
+            Up to five top-level modal components. Wrap each input in a
+            [`hikari.api.special_endpoints.LabelComponentBuilder`][].
 
         Raises
         ------

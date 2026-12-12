@@ -28,11 +28,12 @@ import typing
 
 import attrs
 
+from hikari import components as components_
+from hikari import modals
 from hikari.interactions import base_interactions
 from hikari.internal import attrs_extensions
 
 if typing.TYPE_CHECKING:
-    from hikari import components as components_
     from hikari import messages
     from hikari import snowflakes
     from hikari.api import special_endpoints
@@ -72,8 +73,48 @@ class ModalInteraction(base_interactions.MessageResponseMixin[ModalResponseTypes
     This will be [`None`][] if the modal was a response to a command.
     """
 
-    components: typing.Sequence[components_.ModalActionRowComponent] = attrs.field(eq=False, hash=False, repr=True)
-    """Components in the modal."""
+    components: typing.Sequence[modals.TopLevelModalComponentTypesT] = attrs.field(eq=False, hash=False, repr=True)
+    """Labels, text displays and legacy action rows in submission order."""
+
+    resolved: base_interactions.ResolvedOptionData | None = attrs.field(default=None, eq=False, hash=False, repr=False)
+    """Entities selected in the modal and uploaded attachments, keyed by ID.
+
+    This is [`None`][] when Discord provides no resolved data.
+    """
+
+    def get_input(self, custom_id: str) -> modals.ModalLabelComponentTypesT | None:
+        """Find a submitted input by its custom ID.
+
+        Parameters
+        ----------
+        custom_id
+            The developer-defined identifier of the input.
+
+        Returns
+        -------
+        hikari.modals.ModalLabelComponentTypesT | None
+            The matching input from a label or legacy action row, or [`None`][]
+            if there is no match.
+
+        Examples
+        --------
+        ```py
+        upload = interaction.get_input("files")
+        if isinstance(upload, hikari.ModalFileUploadComponent) and interaction.resolved:
+            for file_id in upload.values:
+                print(interaction.resolved.attachments[file_id].filename)
+        ```
+        """
+        for container in self.components:
+            if isinstance(container, modals.ModalLabelComponent):
+                if container.component.custom_id == custom_id:
+                    return container.component
+            elif isinstance(container, components_.ActionRowComponent):
+                for text_input in container:
+                    if text_input.custom_id == custom_id:
+                        return text_input
+
+        return None
 
     def build_response(self) -> special_endpoints.InteractionMessageBuilder:
         """Get a message response builder for use in the REST server flow.
