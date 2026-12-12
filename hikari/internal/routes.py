@@ -264,7 +264,7 @@ class CDNRoute:
                 + ", ".join(self.valid_formats)
             )
 
-        if "hash" in kwargs and not str(kwargs["hash"]).startswith("a_") and file_format in {AWEBP, GIF, APNG}:
+        if "hash" in kwargs and not str(kwargs["hash"]).startswith("a_") and file_format in {AWEBP, AAVIF, GIF, APNG}:
             msg = f"This asset is not animated, so it cannot be retrieved as {file_format}."
             raise TypeError(msg)
 
@@ -285,7 +285,7 @@ class CDNRoute:
 
             query.put("size", size)
 
-        if file_format == AWEBP:
+        if file_format in {AWEBP, AAVIF}:
             query.put("animated", True)
         elif file_format == PNG and APNG in self.valid_formats:
             # We want to ensure that if a PNG is requested, then it will never be an APNG
@@ -367,7 +367,11 @@ GET_CHANNEL_PINS: typing.Final[Route] = Route(GET, "/channels/{channel}/messages
 PUT_CHANNEL_PINS: typing.Final[Route] = Route(PUT, "/channels/{channel}/messages/pins/{message}")
 DELETE_CHANNEL_PIN: typing.Final[Route] = Route(DELETE, "/channels/{channel}/messages/pins/{message}")
 
+PUT_CHANNEL_RECIPIENT: typing.Final[Route] = Route(PUT, "/channels/{channel}/recipients/{user}")
+DELETE_CHANNEL_RECIPIENT: typing.Final[Route] = Route(DELETE, "/channels/{channel}/recipients/{user}")
+
 POST_CHANNEL_TYPING: typing.Final[Route] = Route(POST, "/channels/{channel}/typing")
+PUT_CHANNEL_VOICE_STATUS: typing.Final[Route] = Route(PUT, "/channels/{channel}/voice-status")
 
 POST_CHANNEL_WEBHOOKS: typing.Final[Route] = Route(POST, "/channels/{channel}/webhooks")
 GET_CHANNEL_WEBHOOKS: typing.Final[Route] = Route(GET, "/channels/{channel}/webhooks")
@@ -396,7 +400,6 @@ DELETE_REACTION_USER: typing.Final[Route] = Route(
 
 # Guilds
 GET_GUILD: typing.Final[Route] = Route(GET, "/guilds/{guild}")
-POST_GUILDS: typing.Final[Route] = Route(POST, "/guilds")
 PATCH_GUILD: typing.Final[Route] = Route(PATCH, "/guilds/{guild}")
 DELETE_GUILD: typing.Final[Route] = Route(DELETE, "/guilds/{guild}")
 
@@ -409,6 +412,8 @@ PUT_GUILD_BAN: typing.Final[Route] = Route(PUT, "/guilds/{guild}/bans/{user}")
 DELETE_GUILD_BAN: typing.Final[Route] = Route(DELETE, "/guilds/{guild}/bans/{user}")
 
 GET_GUILD_BANS: typing.Final[Route] = Route(GET, "/guilds/{guild}/bans")
+
+POST_GUILD_BULK_BAN: typing.Final[Route] = Route(POST, "/guilds/{guild}/bulk-ban")
 
 GET_GUILD_CHANNELS: typing.Final[Route] = Route(GET, "/guilds/{guild}/channels")
 POST_GUILD_CHANNELS: typing.Final[Route] = Route(POST, "/guilds/{guild}/channels")
@@ -471,6 +476,7 @@ GET_GUILD_MEMBERS: typing.Final[Route] = Route(GET, "/guilds/{guild}/members")
 DELETE_GUILD_MEMBER: typing.Final[Route] = Route(DELETE, "/guilds/{guild}/members/{user}")
 
 GET_GUILD_MEMBERS_SEARCH: typing.Final[Route] = Route(GET, "/guilds/{guild}/members/search")
+GET_GUILD_MESSAGES_SEARCH: typing.Final[Route] = Route(GET, "/guilds/{guild}/messages/search")
 
 PUT_GUILD_MEMBER_ROLE: typing.Final[Route] = Route(PUT, "/guilds/{guild}/members/{user}/roles/{role}")
 DELETE_GUILD_MEMBER_ROLE: typing.Final[Route] = Route(DELETE, "/guilds/{guild}/members/{user}/roles/{role}")
@@ -509,6 +515,7 @@ DELETE_GUILD_AUTO_MODERATION_RULE: typing.Final[Route] = Route(DELETE, "/guilds/
 
 # Stickers
 GET_STICKER_PACKS: typing.Final[Route] = Route(GET, "/sticker-packs")
+GET_STICKER_PACK: typing.Final[Route] = Route(GET, "/sticker-packs/{sticker_pack}")
 GET_STICKER: typing.Final[Route] = Route(GET, "/stickers/{sticker}")
 
 # Templates
@@ -537,6 +544,9 @@ GET_MY_USER_APPLICATION_ROLE_CONNECTIONS: typing.Final[Route] = Route(
 )  # OAuth2
 PUT_MY_USER_APPLICATION_ROLE_CONNECTIONS: typing.Final[Route] = Route(
     PUT, "/users/@me/applications/{application}/role-connection"
+)  # OAuth2
+DELETE_MY_USER_APPLICATION_ROLE_CONNECTIONS: typing.Final[Route] = Route(
+    DELETE, "/users/@me/applications/{application}/role-connection"
 )  # OAuth2
 
 GET_MY_GUILDS: typing.Final[Route] = Route(GET, "/users/@me/guilds")
@@ -602,6 +612,10 @@ PUT_APPLICATION_COMMAND_PERMISSIONS: typing.Final[Route] = Route(
     PUT, "/applications/{application}/guilds/{guild}/commands/{command}/permissions"
 )
 
+GET_APPLICATION_ACTIVITY_INSTANCE: typing.Final[Route] = Route(
+    GET, "/applications/{application}/activity-instances/{instance}"
+)
+
 GET_APPLICATION_ROLE_CONNECTION_METADATA_RECORDS: typing.Final[Route] = Route(
     GET, "/applications/{application}/role-connections/metadata"
 )
@@ -612,6 +626,10 @@ PUT_APPLICATION_ROLE_CONNECTION_METADATA_RECORDS: typing.Final[Route] = Route(
 # Entitlements (also known as Monetization)
 GET_APPLICATION_SKUS: typing.Final[Route] = Route(GET, "/applications/{application}/skus")
 GET_APPLICATION_ENTITLEMENTS: typing.Final[Route] = Route(GET, "/applications/{application}/entitlements")
+GET_APPLICATION_ENTITLEMENT: typing.Final[Route] = Route(GET, "/applications/{application}/entitlements/{entitlement}")
+POST_APPLICATION_ENTITLEMENT_CONSUME: typing.Final[Route] = Route(
+    POST, "/applications/{application}/entitlements/{entitlement}/consume"
+)
 POST_APPLICATION_TEST_ENTITLEMENT: typing.Final[Route] = Route(POST, "/applications/{application}/entitlements")
 DELETE_APPLICATION_TEST_ENTITLEMENT: typing.Final[Route] = Route(
     DELETE, "/applications/{application}/entitlements/{entitlement}"
@@ -628,6 +646,7 @@ DELETE_INTERACTION_RESPONSE: typing.Final[Route] = Route(DELETE, "/webhooks/{web
 
 # OAuth2 API
 GET_MY_APPLICATION: typing.Final[Route] = Route(GET, "/oauth2/applications/@me")
+PATCH_MY_APPLICATION: typing.Final[Route] = Route(PATCH, "/applications/@me")
 GET_MY_AUTHORIZATION: typing.Final[Route] = Route(GET, "/oauth2/@me")
 
 POST_TOKEN: typing.Final[Route] = Route(POST, "/oauth2/token", has_ratelimits=False)
@@ -640,59 +659,77 @@ GET_GATEWAY_BOT: typing.Final[Route] = Route(GET, "/gateway/bot")
 PNG: typing.Final[str] = "PNG"
 JPEG_JPG: typing.Final[tuple[str, str]] = ("JPEG", "JPG")
 WEBP: typing.Final[str] = "WEBP"
+AVIF: typing.Final[str] = "AVIF"
 APNG: typing.Final[str] = "APNG"
 AWEBP: typing.Final[str] = "AWEBP"
+AAVIF: typing.Final[str] = "AAVIF"
 GIF: typing.Final[str] = "GIF"
 LOTTIE: typing.Final[str] = "LOTTIE"  # https://airbnb.io/lottie/
 
-CDN_FORMAT_TRANSFORM: typing.Final[dict[str, str]] = {APNG: "png", AWEBP: "webp", LOTTIE: "json"}
+CDN_FORMAT_TRANSFORM: typing.Final[dict[str, str]] = {APNG: "png", AWEBP: "webp", AAVIF: "avif", LOTTIE: "json"}
 
 # CDN specific endpoints. These reside on a different server.
-CDN_CUSTOM_EMOJI: typing.Final[CDNRoute] = CDNRoute("/emojis/{emoji_id}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
-
-CDN_GUILD_ICON: typing.Final[CDNRoute] = CDNRoute("/icons/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
-CDN_GUILD_SPLASH: typing.Final[CDNRoute] = CDNRoute("/splashes/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
-CDN_GUILD_DISCOVERY_SPLASH: typing.Final[CDNRoute] = CDNRoute(
-    "/discovery-splashes/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP}
+CDN_CUSTOM_EMOJI: typing.Final[CDNRoute] = CDNRoute(
+    "/emojis/{emoji_id}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
 )
-CDN_GUILD_BANNER: typing.Final[CDNRoute] = CDNRoute("/banners/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
+
+CDN_GUILD_ICON: typing.Final[CDNRoute] = CDNRoute(
+    "/icons/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
+)
+CDN_GUILD_SPLASH: typing.Final[CDNRoute] = CDNRoute("/splashes/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF})
+CDN_GUILD_DISCOVERY_SPLASH: typing.Final[CDNRoute] = CDNRoute(
+    "/discovery-splashes/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
+)
+CDN_GUILD_BANNER: typing.Final[CDNRoute] = CDNRoute(
+    "/banners/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
+)
 
 CDN_AVATAR_DECORATION: typing.Final[CDNRoute] = CDNRoute(
-    "/avatar-decoration-presets/{hash}", {PNG, *JPEG_JPG, WEBP, APNG}
+    "/avatar-decoration-presets/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF, APNG}
 )
 CDN_PRIMARY_GUILD_BADGE: typing.Final[CDNRoute] = CDNRoute(
-    "/guild-tag-badges/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP}
+    "/guild-tag-badges/{guild_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
 )
 CDN_DEFAULT_USER_AVATAR: typing.Final[CDNRoute] = CDNRoute("/embed/avatars/{style}", {PNG})
-CDN_USER_AVATAR: typing.Final[CDNRoute] = CDNRoute("/avatars/{user_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
-CDN_USER_BANNER: typing.Final[CDNRoute] = CDNRoute("/banners/{user_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF})
+CDN_USER_AVATAR: typing.Final[CDNRoute] = CDNRoute(
+    "/avatars/{user_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
+)
+CDN_USER_BANNER: typing.Final[CDNRoute] = CDNRoute(
+    "/banners/{user_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
+)
 CDN_MEMBER_AVATAR: typing.Final[CDNRoute] = CDNRoute(
-    "/guilds/{guild_id}/users/{user_id}/avatars/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF}
+    "/guilds/{guild_id}/users/{user_id}/avatars/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
 )
 CDN_MEMBER_BANNER: typing.Final[CDNRoute] = CDNRoute(
-    "/guilds/{guild_id}/users/{user_id}/banners/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, GIF}
+    "/guilds/{guild_id}/users/{user_id}/banners/{hash}", {PNG, *JPEG_JPG, WEBP, AWEBP, AVIF, AAVIF, GIF}
 )
-CDN_ROLE_ICON: typing.Final[CDNRoute] = CDNRoute("/role-icons/{role_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
+CDN_ROLE_ICON: typing.Final[CDNRoute] = CDNRoute("/role-icons/{role_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF})
 
-CDN_APPLICATION_ICON: typing.Final[CDNRoute] = CDNRoute("/app-icons/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
-CDN_APPLICATION_COVER: typing.Final[CDNRoute] = CDNRoute("/app-assets/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
-CDN_APPLICATION_ASSET: typing.Final[CDNRoute] = CDNRoute("/app-assets/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
+CDN_APPLICATION_ICON: typing.Final[CDNRoute] = CDNRoute(
+    "/app-icons/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
+)
+CDN_APPLICATION_COVER: typing.Final[CDNRoute] = CDNRoute(
+    "/app-assets/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
+)
+CDN_APPLICATION_ASSET: typing.Final[CDNRoute] = CDNRoute(
+    "/app-assets/{application_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
+)
 CDN_ACHIEVEMENT_ICON: typing.Final[CDNRoute] = CDNRoute(
-    "/app-assets/{application_id}/achievements/{achievement_id}/icons/{hash}", {PNG, *JPEG_JPG, WEBP}
+    "/app-assets/{application_id}/achievements/{achievement_id}/icons/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
 )
 
-CDN_TEAM_ICON: typing.Final[CDNRoute] = CDNRoute("/team-icons/{team_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
+CDN_TEAM_ICON: typing.Final[CDNRoute] = CDNRoute("/team-icons/{team_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF})
 
 # undocumented on the Discord docs.
-CDN_CHANNEL_ICON: typing.Final[CDNRoute] = CDNRoute("/channel-icons/{channel_id}/{hash}", {PNG, *JPEG_JPG, WEBP})
+CDN_CHANNEL_ICON: typing.Final[CDNRoute] = CDNRoute("/channel-icons/{channel_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF})
 
 CDN_STICKER: typing.Final[CDNRoute] = CDNRoute(
-    "/stickers/{sticker_id}", {PNG, *JPEG_JPG, LOTTIE, WEBP, AWEBP, APNG, GIF}
+    "/stickers/{sticker_id}", {PNG, *JPEG_JPG, LOTTIE, WEBP, AWEBP, AVIF, AAVIF, APNG, GIF}
 )
 CDN_STICKER_PACK_BANNER: typing.Final[CDNRoute] = CDNRoute(
-    "/app-assets/710982414301790216/store/{hash}", {PNG, *JPEG_JPG, WEBP}
+    "/app-assets/710982414301790216/store/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
 )
 
 SCHEDULED_EVENT_COVER: typing.Final[CDNRoute] = CDNRoute(
-    "/guild-events/{scheduled_event_id}/{hash}", {PNG, *JPEG_JPG, WEBP}
+    "/guild-events/{scheduled_event_id}/{hash}", {PNG, *JPEG_JPG, WEBP, AVIF}
 )
