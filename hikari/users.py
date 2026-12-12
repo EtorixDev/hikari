@@ -70,6 +70,7 @@ if typing.TYPE_CHECKING:
 _NAMEPLATE_FORMAT_PATHS: typing.Final[dict[str, str]] = {
     "WEBM": "asset.webm",
     "WEBP": "img.png?format=webp",
+    "AVIF": "img.png?format=avif",
     "JPG": "img.png?format=jpeg",
     "JPEG": "img.png?format=jpeg",
     "PNG": "static.png",
@@ -207,10 +208,10 @@ class Nameplate:
     sku_id: snowflakes.Snowflake = attrs.field(repr=True)
     """The ID of the nameplate's SKU."""
 
-    asset_path: str = attrs.field(repr=True)
+    asset: str = attrs.field(repr=True)
     """The nameplate asset path."""
 
-    label: str = attrs.field(repr=True)
+    label: str = attrs.field(repr=False)
     """The nameplate's label."""
 
     palette: NameplatePalette | str = attrs.field(repr=True)
@@ -220,7 +221,7 @@ class Nameplate:
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["WEBM", "PNG", "JPEG", "JPG", "WEBP", "APNG"]
+            typing.Literal["WEBM", "PNG", "JPEG", "JPG", "WEBP", "AVIF", "APNG"]
         ] = undefined.UNDEFINED,
     ) -> files.URL:
         """Generate the asset URL for this nameplate.
@@ -230,7 +231,7 @@ class Nameplate:
         file_format
             The format to use for this URL.
 
-            Supports `WEBM`, `PNG`, `JPEG`, `JPG`, `WEBP`, and `APNG`.
+            Supports `WEBM`, `PNG`, `JPEG`, `JPG`, `WEBP`, `AVIF`, and `APNG`.
 
             If not specified, the format will be `WEBM`.
 
@@ -254,7 +255,7 @@ class Nameplate:
             )
             raise TypeError(msg) from None
 
-        asset_path = urllib.parse.quote(self.asset_path.strip("/"), safe="/")
+        asset_path = urllib.parse.quote(self.asset.strip("/"), safe="/")
         return files.URL(f"{urls.COLLECTIBLES_ASSET_BASE_URL}/{asset_path}/{path}")
 
 
@@ -427,9 +428,12 @@ class PartialUser(snowflakes.Unique, abc.ABC):
         """Avatar decoration for the user, if they have one, otherwise [`None`][]."""
 
     @property
-    @abc.abstractmethod
     def collectibles(self) -> undefined.UndefinedNoneOr[Collectibles]:
-        """Collectibles for the user, if they have any, otherwise [`None`][]."""
+        """The user's collectibles, or [`None`][] if none are set.
+
+        This is [`hikari.undefined.UNDEFINED`][] if the collectibles were not provided.
+        """
+        return undefined.UNDEFINED
 
     @property
     @abc.abstractmethod
@@ -782,10 +786,10 @@ class User(PartialUser, abc.ABC):
         """Avatar decoration for the user, if they have one, otherwise [`None`][]."""
 
     @property
-    @abc.abstractmethod
     @typing_extensions.override
     def collectibles(self) -> Collectibles | None:
-        """Collectibles for the user, if they have any, otherwise [`None`][]."""
+        """The user's collectibles, or [`None`][] if none are set."""
+        return None
 
     @property
     @abc.abstractmethod
@@ -818,6 +822,11 @@ class User(PartialUser, abc.ABC):
         Will be [`None`][] if no avatar decoration is set.
         """
         return self.avatar_decoration
+
+    @property
+    def display_collectibles(self) -> Collectibles | None:
+        """The collectibles displayed for this user, or [`None`][] if none are set."""
+        return self.collectibles
 
     @property
     def display_avatar_url(self) -> files.URL:
@@ -1034,7 +1043,9 @@ class PartialUserImpl(PartialUser):
     avatar_decoration: undefined.UndefinedNoneOr[AvatarDecoration] = attrs.field(eq=False, hash=False, repr=False)
     """Avatar decoration of the user, if an avatar decoration is set."""
 
-    collectibles: undefined.UndefinedNoneOr[Collectibles] = attrs.field(eq=False, hash=False, repr=False)
+    collectibles: undefined.UndefinedNoneOr[Collectibles] = attrs.field(
+        default=undefined.UNDEFINED, eq=False, hash=False, repr=False
+    )
     """Collectibles of the user, if any are set."""
 
     avatar_hash: undefined.UndefinedNoneOr[str] = attrs.field(eq=False, hash=False, repr=False)
@@ -1106,7 +1117,7 @@ class UserImpl(PartialUserImpl, User):
     avatar_decoration: AvatarDecoration | None = attrs.field(eq=False, hash=False, repr=False)
     """Avatar decoration of the user, if they have one."""
 
-    collectibles: Collectibles | None = attrs.field(eq=False, hash=False, repr=False)
+    collectibles: Collectibles | None = attrs.field(default=None, eq=False, hash=False, repr=False)
     """Collectibles of the user, if any are set."""
 
     avatar_hash: str | None = attrs.field(eq=False, hash=False, repr=False)

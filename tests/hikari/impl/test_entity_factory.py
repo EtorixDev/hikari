@@ -242,7 +242,7 @@ def expected_collectibles() -> user_models.Collectibles:
     return user_models.Collectibles(
         nameplate=user_models.Nameplate(
             sku_id=snowflakes.Snowflake(2247558840304243311),
-            asset_path="nameplates/nameplates/twilight/",
+            asset="nameplates/nameplates/twilight/",
             label="COLLECTIBLES_NAMEPLATES_TWILIGHT_A11Y",
             palette=user_models.NameplatePalette.COBALT,
         )
