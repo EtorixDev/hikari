@@ -2009,6 +2009,18 @@ class TestSelectMenuBuilder:
         assert menu.set_min_values(1) is menu
         assert menu.min_values == 1
 
+    def test_unset_minimum_round_trips_between_messages_and_modals(self, menu):
+        label = special_endpoints.LabelComponentBuilder(label="User", component=menu)
+
+        assert menu.min_values is undefined.UNDEFINED
+        menu.set_min_values(menu.min_values)
+        assert menu.build()[0]["min_values"] == 0
+        assert "min_values" not in label.build()[0]["component"]
+
+        menu.set_is_required(False).set_min_values(0)
+        assert menu.min_values == 0
+        assert label.build()[0]["component"]["min_values"] == 0
+
     def test_set_max_values(self, menu):
         assert menu.set_max_values(25) is menu
         assert menu.max_values == 25
@@ -2058,6 +2070,12 @@ class TestTextSelectMenuBuilder:
     @pytest.fixture
     def menu(self):
         return special_endpoints.TextSelectMenuBuilder(custom_id="o2o2o2")
+
+    def test_set_default_values_rejects_entity_defaults(self, menu):
+        with pytest.raises(ValueError, match="is_default"):
+            menu.set_default_values([(123, "user")])
+
+        assert menu.default_values is undefined.UNDEFINED
 
     def test_parent_property(self):
         mock_parent = object()
@@ -3032,11 +3050,14 @@ class TestLabelComponentBuilder:
         assert menu.build()[0]["min_values"] == 0
 
     def test_build_with_channel_select_menu(self):
+        channel = channels.PartialChannel(
+            app=mock.Mock(), id=snowflakes.Snowflake(123), name="general", type=channels.ChannelType.GUILD_TEXT
+        )
         menu = special_endpoints.ChannelSelectMenuBuilder(
             id=42,
             custom_id="destination",
             channel_types=[channels.ChannelType.GUILD_TEXT],
-            default_values=[(123, "channel")],
+            default_values=[(channel, "channel")],
         )
         label = special_endpoints.LabelComponentBuilder(label="Destination", component=menu)
 

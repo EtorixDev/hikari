@@ -64,6 +64,7 @@ __all__: typing.Sequence[str] = (
     "RadioGroupBuilder",
     "SectionComponentBuilder",
     "SelectMenuBuilder",
+    "SelectMenuDefaultValueT",
     "SelectOptionBuilder",
     "SeparatorComponentBuilder",
     "SlashCommandBuilder",
@@ -77,9 +78,13 @@ __all__: typing.Sequence[str] = (
 import abc
 import typing
 
+from hikari import channels
 from hikari import components as components_
+from hikari import guilds
 from hikari import polls
+from hikari import snowflakes
 from hikari import undefined
+from hikari import users
 from hikari.internal import typing_extensions
 
 if typing.TYPE_CHECKING:
@@ -88,18 +93,14 @@ if typing.TYPE_CHECKING:
 
     from hikari import applications
     from hikari import auto_mod
-    from hikari import channels
     from hikari import colors
     from hikari import commands
     from hikari import embeds as embeds_
     from hikari import emojis
     from hikari import files
-    from hikari import guilds
     from hikari import locales
     from hikari import messages
     from hikari import permissions as permissions_
-    from hikari import snowflakes
-    from hikari import users
     from hikari.api import entity_factory as entity_factory_
     from hikari.api import rest as rest_api
     from hikari.interactions import base_interactions
@@ -1739,6 +1740,14 @@ class SelectOptionBuilder(abc.ABC):
         """
 
 
+SelectMenuDefaultValueT = (
+    tuple[snowflakes.SnowflakeishOr[users.PartialUser], typing.Literal["user"]]
+    | tuple[snowflakes.SnowflakeishOr[guilds.PartialRole], typing.Literal["role"]]
+    | tuple[snowflakes.SnowflakeishOr[channels.PartialChannel], typing.Literal["channel"]]
+)
+"""A preselected entity or ID paired with its type for a select menu."""
+
+
 class SelectMenuBuilder(ComponentBuilder, abc.ABC):
     """Builder class for a select menu in a message action row or modal label."""
 
@@ -1762,7 +1771,7 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
     @property
     @abc.abstractmethod
     def default_values(self) -> undefined.UndefinedOr[typing.Sequence[SelectMenuDefaultValueT]]:
-        """Preselected (ID, type) pairs for user, role, mentionable, or channel menus."""
+        """Preselected entities or IDs paired with their types."""
 
     @property
     @abc.abstractmethod
@@ -1771,11 +1780,11 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
 
     @property
     @abc.abstractmethod
-    def min_values(self) -> int:
+    def min_values(self) -> undefined.UndefinedOr[int]:
         """Minimum number of options which must be chosen.
 
-        Defaults to 0 in messages and 1 in modals. A minimum of 0 in a modal
-        requires `is_required=False`.
+        [`hikari.undefined.UNDEFINED`][] uses the default of 0 in messages and
+        1 in modals. A minimum of 0 in a modal requires `is_required=False`.
         Must be less than or equal to [`hikari.api.special_endpoints.SelectMenuBuilder.max_values`][] and greater
         than or equal to 0.
         """
@@ -1828,8 +1837,14 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
     def set_default_values(self, values: undefined.UndefinedOr[typing.Sequence[SelectMenuDefaultValueT]], /) -> Self:
         """Set the initially selected entities.
 
-        Each pair contains a snowflake and its type (`"user"`, `"role"`, or
-        `"channel"`). For text menus, mark individual options as defaults instead.
+        Each pair contains a user, role, channel, or its ID and the corresponding
+        type (`"user"`, `"role"`, or `"channel"`).
+
+        Raises
+        ------
+        ValueError
+            If entity defaults are set on a text menu. Set `is_default` on
+            individual text options instead.
         """
 
     @abc.abstractmethod
@@ -3310,8 +3325,6 @@ class PollAnswerBuilder(abc.ABC):
 
 
 if typing.TYPE_CHECKING:
-    SelectMenuDefaultValueT = tuple[snowflakes.Snowflakeish, typing.Literal["user", "role", "channel"]]
-
     MessageActionRowBuilderComponentsT = ButtonBuilder | SelectMenuBuilder
 
     ModalActionRowBuilderComponentsT = TextInputBuilder
