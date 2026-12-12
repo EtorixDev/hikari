@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 __all__: typing.Sequence[str] = (
+    "BulkBanResponse",
     "GatewayGuild",
     "Guild",
     "GuildBan",
@@ -74,8 +75,8 @@ from hikari.internal import typing_extensions
 if typing.TYPE_CHECKING:
     import datetime
 
-    from hikari import colors
-    from hikari import colours
+    from hikari import colors as colors_
+    from hikari import colours as colours_
     from hikari import emojis as emojis_
     from hikari import files
     from hikari import locales
@@ -211,6 +212,30 @@ class GuildFeature(str, enums.Enum):
 
     RAID_ALERTS_DISABLED = "RAID_ALERTS_DISABLED"
     """Guild has disabled alerts for join raids in the configured safety alerts channel."""
+
+    ENHANCED_ROLE_COLORS = "ENHANCED_ROLE_COLORS"
+    """Guild is able to set gradient and holographic role colors."""
+
+    PRUNE_REQUIRES_ADMIN = "PRUNE_REQUIRES_ADMIN"
+    """Guild requires the [`hikari.permissions.Permissions.ADMINISTRATOR`][] permission to prune members."""
+
+    ANIMATED_BANNER = "ANIMATED_BANNER"
+    """Guild has access to set an animated guild banner image."""
+
+    AUTO_MODERATION = "AUTO_MODERATION"
+    """Guild has set up auto moderation rules."""
+
+    DEVELOPER_SUPPORT_SERVER = "DEVELOPER_SUPPORT_SERVER"
+    """Guild has been set as a support server on the App Directory."""
+
+    GUESTS_ENABLED = "GUESTS_ENABLED"
+    """Guild has access to guest invites."""
+
+    GUILD_TAGS = "GUILD_TAGS"
+    """Guild has access to set guild tags."""
+
+    ROLE_ICONS = "ROLE_ICONS"
+    """Guild is able to set role icons."""
 
 
 @typing.final
@@ -379,6 +404,24 @@ class GuildMemberFlags(enums.Flag):
 
     STARTED_ONBOARDING = 1 << 3
     """Member has started onboarding."""
+
+    IS_GUEST = 1 << 4
+    """Member is a guest and can only access the voice channel they were invited to."""
+
+    STARTED_HOME_ACTIONS = 1 << 5
+    """Member has started the Server Guide new member actions."""
+
+    COMPLETED_HOME_ACTIONS = 1 << 6
+    """Member has completed the Server Guide new member actions."""
+
+    AUTOMOD_QUARANTINED_USERNAME = 1 << 7
+    """Member's username, display name or nickname is blocked by auto moderation."""
+
+    DM_SETTINGS_UPSELL_ACKNOWLEDGED = 1 << 9
+    """Member has dismissed the DM settings upsell."""
+
+    AUTOMOD_QUARANTINED_GUILD_TAG = 1 << 10
+    """Member's guild tag is blocked by auto moderation."""
 
 
 @attrs.define(kw_only=True, weakref_slot=False)
@@ -556,7 +599,7 @@ class Member(users.User):
 
     @property
     @typing_extensions.override
-    def accent_color(self) -> colors.Color | None:
+    def accent_color(self) -> colors_.Color | None:
         return self.user.accent_color
 
     @property
@@ -694,7 +737,7 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -705,7 +748,7 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -719,7 +762,7 @@ class Member(users.User):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the avatar is animated or not.
@@ -764,7 +807,7 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -775,7 +818,7 @@ class Member(users.User):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -789,7 +832,7 @@ class Member(users.User):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the banner is animated or not.
@@ -1163,10 +1206,17 @@ class PartialRole(snowflakes.Unique):
 class Role(PartialRole):
     """Represents a guild bound role object."""
 
-    color: colors.Color = attrs.field(eq=False, hash=False, repr=True)
+    color: colors_.Color = attrs.field(eq=False, hash=False, repr=True)
     """The colour of this role.
 
     This will be applied to a member's name in chat if it's their top coloured role.
+    """
+
+    colors: colors_.ColorGradient = attrs.field(eq=False, hash=False, repr=True)
+    """The colors of this role.
+
+    Unlike the [`color`][hikari.guilds.Role.color] field, this can also hold
+    the role's gradient or holographic colors if set.
     """
 
     guild_id: snowflakes.Snowflake = attrs.field(eq=False, hash=False, repr=True)
@@ -1231,9 +1281,14 @@ class Role(PartialRole):
     """Whether this role is a linked role in the guild."""
 
     @property
-    def colour(self) -> colours.Colour:
+    def colour(self) -> colours_.Colour:
         """Alias for the `color` field."""
         return self.color
+
+    @property
+    def colours(self) -> colours_.ColourGradient:
+        """Alias for the `colors` field."""
+        return self.colors
 
     @property
     @typing_extensions.override
@@ -1251,7 +1306,7 @@ class Role(PartialRole):
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -1264,7 +1319,7 @@ class Role(PartialRole):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -1363,7 +1418,7 @@ class PartialApplication(snowflakes.Unique):
     def make_icon_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -1376,7 +1431,7 @@ class PartialApplication(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -1621,6 +1676,21 @@ class GuildBan:
 
 
 @attrs_extensions.with_copy
+@attrs.define(kw_only=True, weakref_slot=False)
+class BulkBanResponse:
+    """The result of a bulk ban."""
+
+    banned_users: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=True)
+    """IDs of the users which were successfully banned."""
+
+    failed_users: typing.Sequence[snowflakes.Snowflake] = attrs.field(repr=True)
+    """IDs of the users which could not be banned.
+
+    A user ends up here when they could not be banned or were already banned.
+    """
+
+
+@attrs_extensions.with_copy
 @attrs.define(unsafe_hash=True, kw_only=True, weakref_slot=False)
 class PartialGuild(snowflakes.Unique):
     """Base object for any partial guild objects."""
@@ -1661,7 +1731,7 @@ class PartialGuild(snowflakes.Unique):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -1675,7 +1745,7 @@ class PartialGuild(snowflakes.Unique):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the icon is animated or not.
@@ -2811,7 +2881,7 @@ class GuildPreview(PartialGuild):
     def make_discovery_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -2824,7 +2894,7 @@ class GuildPreview(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -2861,7 +2931,7 @@ class GuildPreview(PartialGuild):
     def make_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -2874,7 +2944,7 @@ class GuildPreview(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -3149,7 +3219,7 @@ class Guild(PartialGuild):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -3163,7 +3233,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the banner is animated or not.
@@ -3200,7 +3270,7 @@ class Guild(PartialGuild):
     def make_discovery_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -3213,7 +3283,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -3250,7 +3320,7 @@ class Guild(PartialGuild):
     def make_splash_url(
         self,
         *,
-        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP"] = "PNG",
+        file_format: typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"] = "PNG",
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL | None:
@@ -3263,7 +3333,7 @@ class Guild(PartialGuild):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size

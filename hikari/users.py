@@ -157,7 +157,9 @@ class AvatarDecoration:
     def make_url(
         self,
         *,
-        file_format: undefined.UndefinedOr[typing.Literal["PNG", "JPEG", "JPG", "WEBP", "APNG"]] = undefined.UNDEFINED,
+        file_format: undefined.UndefinedOr[
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF", "APNG"]
+        ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL:
@@ -168,7 +170,7 @@ class AvatarDecoration:
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `APNG`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AVIF`, and `APNG`.
 
             If not specified, the format will be `PNG` or `APNG` based on
             whether the decoration is animated or not.
@@ -222,7 +224,7 @@ class PrimaryGuild:
     def make_url(
         self,
         *,
-        file_format: undefined.UndefinedOr[typing.Literal["PNG", "JPEG", "JPG", "WEBP"]] = undefined.UNDEFINED,
+        file_format: undefined.UndefinedOr[typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AVIF"]] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
     ) -> files.URL:
@@ -233,7 +235,7 @@ class PrimaryGuild:
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, and `WEBP`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, and `AVIF`.
 
             If not specified, the format will be `PNG`.
         size
@@ -436,6 +438,7 @@ class PartialUser(snowflakes.Unique, abc.ABC):
         components: undefined.UndefinedOr[typing.Sequence[special_endpoints.ComponentBuilder]] = undefined.UNDEFINED,
         embed: undefined.UndefinedOr[embeds_.Embed] = undefined.UNDEFINED,
         embeds: undefined.UndefinedOr[typing.Sequence[embeds_.Embed]] = undefined.UNDEFINED,
+        nonce: undefined.UndefinedOr[str] = undefined.UNDEFINED,
         tts: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
         reply: undefined.UndefinedOr[snowflakes.SnowflakeishOr[messages.PartialMessage]] = undefined.UNDEFINED,
         reply_must_exist: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
@@ -508,6 +511,12 @@ class PartialUser(snowflakes.Unique, abc.ABC):
         tts
             If provided, whether the message will be read out by a screen
             reader using Discord's TTS (text-to-speech) system.
+        nonce
+            An arbitrary identifier to associate with the message. This
+            can be used to identify it later in received events. If provided,
+            this must be less than 32 bytes. If not provided, then
+            a null value is placed on the message instead. All users can
+            see this value.
         reply
             If provided, the message to reply to.
         reply_must_exist
@@ -595,6 +604,7 @@ class PartialUser(snowflakes.Unique, abc.ABC):
             components=components,
             embed=embed,
             embeds=embeds,
+            nonce=nonce,
             tts=tts,
             reply=reply,
             reply_must_exist=reply_must_exist,
@@ -752,7 +762,7 @@ class User(PartialUser, abc.ABC):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -766,7 +776,7 @@ class User(PartialUser, abc.ABC):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the avatar is animated or not.
@@ -804,7 +814,7 @@ class User(PartialUser, abc.ABC):
         self,
         *,
         file_format: undefined.UndefinedOr[
-            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "GIF"]
+            typing.Literal["PNG", "JPEG", "JPG", "WEBP", "AWEBP", "AVIF", "AAVIF", "GIF"]
         ] = undefined.UNDEFINED,
         size: int = 4096,
         lossless: bool = True,
@@ -818,7 +828,7 @@ class User(PartialUser, abc.ABC):
         file_format
             The format to use for this URL.
 
-            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP` and `GIF`.
+            Supports `PNG`, `JPEG`, `JPG`, `WEBP`, `AWEBP`, `AVIF`, `AAVIF` and `GIF`.
 
             If not specified, the format will be determined based on
             whether the banner is animated or not.
