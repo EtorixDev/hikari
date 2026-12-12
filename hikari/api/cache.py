@@ -499,6 +499,8 @@ class Cache(abc.ABC):
     ) -> guilds.Member | None:
         """Get a member object from the cache.
 
+        Members kept only as references by messages or voice states are excluded.
+
         Parameters
         ----------
         guild
@@ -514,7 +516,10 @@ class Cache(abc.ABC):
 
     @abc.abstractmethod
     def get_members_view(self) -> CacheView[snowflakes.Snowflake, CacheView[snowflakes.Snowflake, guilds.Member]]:
-        """Get a view of all the members objects in the cache.
+        """Get a view of all cached guild members.
+
+        Members kept only as references by messages or voice states are excluded.
+        Guilds with no remaining members are omitted.
 
         Returns
         -------
@@ -528,6 +533,8 @@ class Cache(abc.ABC):
         self, guild_id: snowflakes.Snowflakeish, /
     ) -> CacheView[snowflakes.Snowflake, guilds.Member]:
         """Get a view of the members cached for a specific guild.
+
+        Members kept only as references by messages or voice states are excluded.
 
         Parameters
         ----------
@@ -666,6 +673,9 @@ class Cache(abc.ABC):
     def get_user(self, user: snowflakes.SnowflakeishOr[users.PartialUser], /) -> users.User | None:
         """Get a user object from the cache.
 
+        A cached user may still be referenced after leaving a guild. User data
+        may be out of date, especially when member or presence caching is disabled.
+
         Parameters
         ----------
         user
@@ -681,6 +691,9 @@ class Cache(abc.ABC):
     @abc.abstractmethod
     def get_users_view(self) -> CacheView[snowflakes.Snowflake, users.User]:
         """Get a view of the user objects in the cache.
+
+        As with [`hikari.api.cache.Cache.get_user`][], entries may outlive guild
+        membership and may be out of date.
 
         Returns
         -------
@@ -1364,6 +1377,9 @@ class MutableCache(Cache, abc.ABC):
     def clear_members(self) -> CacheView[snowflakes.Snowflake, CacheView[snowflakes.Snowflake, guilds.Member]]:
         """Remove all the guild members in the cache.
 
+        Members still referenced by messages or voice states are hidden from
+        member lookups and omitted from the returned view.
+
         Returns
         -------
         CacheView[hikari.snowflakes.Snowflake, CacheView[hikari.snowflakes.Snowflake, hikari.guilds.Member]]
@@ -1378,8 +1394,8 @@ class MutableCache(Cache, abc.ABC):
         """Remove the members for a specific guild from the cache.
 
         !!! note
-            This will skip members that are being referenced by other entries in
-            the cache; a matching voice state will keep a member entry alive.
+            Members still referenced by messages or voice states are hidden
+            from member lookups and omitted from the returned view.
 
         Parameters
         ----------
@@ -1403,9 +1419,9 @@ class MutableCache(Cache, abc.ABC):
         """Remove a member object from the cache.
 
         !!! note
-            You cannot delete a member entry that's being referenced by other
-            entries in the cache; a matching voice state will keep a member
-            entry alive.
+            Member lookups stop returning the member immediately. If a message
+            or voice state still references the member, the cache retains the
+            data for that reference and this method returns [`None`][].
 
         Parameters
         ----------
