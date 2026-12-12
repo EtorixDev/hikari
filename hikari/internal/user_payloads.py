@@ -34,7 +34,7 @@ if typing.TYPE_CHECKING:
 
 
 def deserialize_collectibles(payload: data_binding.JSONObject | None) -> users.Collectibles | None:
-    """Deserialize a nonempty collectibles payload into an immutable value."""
+    """Deserialize profile collectibles, returning [`None`][] for an empty or null payload."""
     if not payload:
         return None
 
