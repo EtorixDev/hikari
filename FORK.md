@@ -2,12 +2,19 @@
 
 | Feature | Branch | Change |
 | --- | --- | --- |
-| Nameplates | [`feat/nameplates`](https://github.com/EtorixDev/hikari/tree/feat/nameplates) | Exposes user and guild member nameplates and builds their CDN asset URLs. |
+| Nameplates | [`feat/nameplates`](https://github.com/EtorixDev/hikari/tree/feat/nameplates) | Exposes global and guild collectibles, resolves display precedence, and builds nameplate asset URLs. |
 | Role Hierarchy | [`bug/role-hierarchy-order`](https://github.com/EtorixDev/hikari/tree/bug/role-hierarchy-order) | Ranks `@everyone` lowest. Among other roles at the same position, the lower role ID ranks higher. |
 | Soft-Deleted Member Lookups | [`bug/cache-deleted-members`](https://github.com/EtorixDev/hikari/tree/bug/cache-deleted-members) | Excludes soft-deleted cached members from `get_member` and `get_members_view`. |
 | Voice-State Member Refcounts | [`bug/voice-state-member-refcount`](https://github.com/EtorixDev/hikari/tree/bug/voice-state-member-refcount) | Tracks member references when voice states change and releases them when a channel's voice states are cleared. |
-| Shard Ready Cache | [`bug/ready-guild-cache`](https://github.com/EtorixDev/hikari/tree/bug/ready-guild-cache) | On a fresh READY, marks listed cached guilds unavailable, removes departed guilds, and clears guild-scoped entries for that shard before replay. |
+| Shard Ready Cache | [`bug/ready-guild-cache`](https://github.com/EtorixDev/hikari/tree/bug/ready-guild-cache) | Reconciles guilds on a fresh READY, keeps invite codes unique per guild, and clears messages by guild or channel. |
 | Typing Indicator Cleanup | [`bug/typing-indicator-cleanup`](https://github.com/EtorixDev/hikari/tree/bug/typing-indicator-cleanup) | Refreshes the typing indicator after the current request finishes and waits for background cleanup before propagating errors or cancellation. |
 | Rate Limit Cancellation | [`bug/rate-limit-cancellation`](https://github.com/EtorixDev/hikari/tree/bug/rate-limit-cancellation) | Skips cancelled waiters in rate-limit queues and releases the REST bucket slot when a request fails to acquire it. |
 | WebReader Cleanup | [`bug/web-reader-cleanup`](https://github.com/EtorixDev/hikari/tree/bug/web-reader-cleanup) | Avoids exiting unentered request contexts on entry failure, handles `BaseException`, and guarantees session closure. |
 | WebReader MIME Type | [`bug/web-reader-mimetype`](https://github.com/EtorixDev/hikari/tree/bug/web-reader-mimetype) | Populates `WebReader.mimetype` from `resp.content_type` instead of `resp.content_disposition.type`. |
+
+## Maintenance
+
+- Keep `master` aligned with [upstream](https://github.com/hikari-py/hikari). Start each independent change from `master` on a `feat/` or `bug/` branch.
+- Review related upstream proposals and implement the behavior Washiza needs on its own schedule. Follow Hikari's public API, documentation, and testing conventions.
+- Test each branch against `master` before merging it into `washiza/main`. Verify the combined changes and keep the table in sync with the active branches.
+- During each upstream sync, compare overlapping implementations. Adopt upstream behavior where it meets Washiza's needs, update callers, and retain only the remaining differences. Retire superseded branches and remove their entries.
