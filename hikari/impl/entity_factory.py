@@ -45,6 +45,7 @@ from hikari import guilds as guild_models
 from hikari import invites as invite_models
 from hikari import locales
 from hikari import messages as message_models
+from hikari import modals
 from hikari import monetization as monetization_models
 from hikari import permissions as permission_models
 from hikari import polls as poll_models
@@ -84,6 +85,28 @@ _interaction_option_type_mapping: dict[int, typing.Callable[[typing.Any], typing
     commands.OptionType.ROLE: snowflakes.Snowflake,
     commands.OptionType.MENTIONABLE: snowflakes.Snowflake,
     commands.OptionType.ATTACHMENT: snowflakes.Snowflake,
+}
+
+_modal_string_input_types: dict[int, type[modals.ModalTextSelectMenuComponent | modals.ModalCheckboxGroupComponent]] = {
+    component_models.ComponentType.TEXT_SELECT_MENU: modals.ModalTextSelectMenuComponent,
+    component_models.ComponentType.CHECKBOX_GROUP: modals.ModalCheckboxGroupComponent,
+}
+
+_modal_snowflake_input_types: dict[
+    int,
+    type[
+        modals.ModalUserSelectMenuComponent
+        | modals.ModalRoleSelectMenuComponent
+        | modals.ModalMentionableSelectMenuComponent
+        | modals.ModalChannelSelectMenuComponent
+        | modals.ModalFileUploadComponent
+    ],
+] = {
+    component_models.ComponentType.USER_SELECT_MENU: modals.ModalUserSelectMenuComponent,
+    component_models.ComponentType.ROLE_SELECT_MENU: modals.ModalRoleSelectMenuComponent,
+    component_models.ComponentType.MENTIONABLE_SELECT_MENU: modals.ModalMentionableSelectMenuComponent,
+    component_models.ComponentType.CHANNEL_SELECT_MENU: modals.ModalChannelSelectMenuComponent,
+    component_models.ComponentType.FILE_UPLOAD: modals.ModalFileUploadComponent,
 }
 
 
@@ -473,7 +496,6 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
         "_guild_channel_type_mapping",
         "_interaction_metadata_mapping",
         "_interaction_type_mapping",
-        "_modal_component_type_mapping",
         "_scheduled_event_type_mapping",
         "_section_accessory_mapping",
         "_section_component_mapping",
@@ -604,9 +626,6 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             component_models.ComponentType.THUMBNAIL: self._deserialize_thumbnail_component,
             component_models.ComponentType.BUTTON: self._deserialize_button,
         }
-        self._modal_component_type_mapping: dict[
-            int, typing.Callable[[data_binding.JSONObject], component_models.ModalComponentTypesT]
-        ] = {component_models.ComponentType.TEXT_INPUT: self._deserialize_text_input}
         self._dm_channel_type_mapping = {
             channel_models.ChannelType.DM: self.deserialize_dm,
             channel_models.ChannelType.GROUP_DM: self.deserialize_group_dm,
@@ -3214,6 +3233,10 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             for integration_type, integration_owner_id in payload["authorizing_integration_owners"].items()
         }
 
+        resolved: base_interactions.ResolvedOptionData | None = None
+        if resolved_payload := data_payload.get("resolved"):
+            resolved = self._deserialize_resolved_option_data(resolved_payload, guild_id=guild_id)
+
         return modal_interactions.ModalInteraction(
             app=self._app,
             application_id=snowflakes.Snowflake(payload["application_id"]),
@@ -3230,6 +3253,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             version=payload["version"],
             custom_id=data_payload["custom_id"],
             components=self._deserialize_modal_components(data_payload["components"]),
+            resolved=resolved,
             message=message,
             entitlements=[self.deserialize_entitlement(entitlement) for entitlement in payload.get("entitlements", ())],
             authorizing_integration_owners=authorizing_integration_owners,
@@ -3454,37 +3478,70 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
     def _deserialize_modal_components(
         self, payloads: data_binding.JSONArray
-    ) -> typing.Sequence[component_models.ModalActionRowComponent]:
-        top_level_components: list[component_models.ModalActionRowComponent] = []
+    ) -> typing.Sequence[modals.TopLevelModalComponentTypesT]:
+        components: list[modals.TopLevelModalComponentTypesT] = []
 
         for payload in payloads:
-            top_level_component_type = component_models.ComponentType(payload["type"])
-
-            if top_level_component_type != component_models.ComponentType.ACTION_ROW:
-                _LOGGER.debug("Unknown top-level message component type %s", top_level_component_type)
-                continue
-
-            components: list[component_models.ModalComponentTypesT] = []
-
-            for component_payload in payload["components"]:
-                component_type = component_models.ComponentType(component_payload["type"])
-
-                if (deserializer := self._modal_component_type_mapping.get(component_type)) is None:
-                    _LOGGER.debug("Unknown component type %s", component_type)
-                    continue
-
-                components.append(deserializer(component_payload))
-
-            if components:
-                # If we somehow get a top-level component full of unknown components, ignore the top-level
-                # component all-together
-                top_level_components.append(
-                    component_models.ActionRowComponent(
-                        type=top_level_component_type, id=payload["id"], components=components
+            component_type = component_models.ComponentType(payload["type"])
+            if component_type == component_models.ComponentType.LABEL:
+                if (child := self._deserialize_modal_input(payload["component"])) is not None:
+                    components.append(
+                        modals.ModalLabelComponent(type=component_type, id=payload["id"], component=child)
                     )
-                )
 
-        return top_level_components
+            elif component_type == component_models.ComponentType.TEXT_DISPLAY:
+                components.append(modals.ModalTextDisplayComponent(type=component_type, id=payload["id"]))
+
+            elif component_type == component_models.ComponentType.ACTION_ROW:
+                inputs: list[component_models.TextInputComponent] = []
+                for item in payload["components"]:
+                    if item["type"] == component_models.ComponentType.TEXT_INPUT:
+                        inputs.append(self._deserialize_text_input(item))
+                    else:
+                        _LOGGER.debug("Unknown modal action row component type %s", item["type"])
+
+                if inputs:
+                    components.append(
+                        component_models.ActionRowComponent(type=component_type, id=payload["id"], components=inputs)
+                    )
+
+            else:
+                _LOGGER.debug("Unknown top-level modal component type %s", component_type)
+
+        return components
+
+    def _deserialize_modal_input(self, payload: data_binding.JSONObject) -> modals.ModalLabelComponentTypesT | None:
+        component_type = component_models.ComponentType(payload["type"])
+        if component_type == component_models.ComponentType.TEXT_INPUT:
+            return self._deserialize_text_input(payload)
+
+        if component_type == component_models.ComponentType.RADIO_GROUP:
+            return modals.ModalRadioGroupComponent(
+                type=component_type, id=payload["id"], custom_id=payload["custom_id"], value=payload.get("value")
+            )
+
+        if component_type == component_models.ComponentType.CHECKBOX:
+            return modals.ModalCheckboxComponent(
+                type=component_type,
+                id=payload["id"],
+                custom_id=payload["custom_id"],
+                is_checked=bool(payload.get("value")),
+            )
+
+        values: typing.Sequence[str] = payload.get("values") or []
+        if string_input := _modal_string_input_types.get(component_type):
+            return string_input(type=component_type, id=payload["id"], custom_id=payload["custom_id"], values=values)
+
+        if snowflake_input := _modal_snowflake_input_types.get(component_type):
+            return snowflake_input(
+                type=component_type,
+                id=payload["id"],
+                custom_id=payload["custom_id"],
+                values=[snowflakes.Snowflake(value) for value in values],
+            )
+
+        _LOGGER.debug("Unknown modal input type %s", component_type)
+        return None
 
     def _deserialize_top_level_components(
         self, payloads: data_binding.JSONArray
@@ -3580,7 +3637,7 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
             type=component_models.ComponentType(payload["type"]),
             id=payload["id"],
             custom_id=payload["custom_id"],
-            value=payload["value"],
+            value=payload.get("value") or "",
         )
 
     def _deserialize_media(self, payload: data_binding.JSONObject) -> component_models.MediaResource:

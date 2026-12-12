@@ -41,6 +41,7 @@ from hikari import guilds as guild_models
 from hikari import invites as invite_models
 from hikari import locales
 from hikari import messages as message_models
+from hikari import modals
 from hikari import monetization as monetization_models
 from hikari import permissions as permission_models
 from hikari import polls as poll_models
@@ -5592,6 +5593,7 @@ class TestEntityFactoryImpl:
         )
         assert interaction.user is interaction.member.user
         assert interaction.attachment_size_limit == 12345
+        assert interaction.resolved is None
         assert isinstance(interaction, modal_interactions.ModalInteraction)
 
         assert len(interaction.entitlements) == 1
@@ -5604,6 +5606,64 @@ class TestEntityFactoryImpl:
         assert short_text_input.value == "Wumpus"
         assert short_text_input.type == component_models.ComponentType.TEXT_INPUT
         assert short_text_input.custom_id == "name"
+
+    def test_deserialize_modal_interaction_with_resolved_selects(
+        self, entity_factory_impl, modal_interaction_payload, interaction_resolved_data_payload
+    ):
+        modal_interaction_payload["data"]["components"] = [
+            {
+                "type": 18,
+                "id": 1,
+                "component": {
+                    "type": 7,
+                    "id": 2,
+                    "custom_id": "mentions",
+                    "values": ["115590097100865541", "41771983423143936"],
+                },
+            },
+            {
+                "type": 18,
+                "id": 3,
+                "component": {"type": 8, "id": 4, "custom_id": "channel", "values": ["695382395666300958"]},
+            },
+        ]
+        modal_interaction_payload["data"]["resolved"] = {
+            key: interaction_resolved_data_payload[key] for key in ("users", "members", "roles", "channels")
+        }
+
+        interaction = entity_factory_impl.deserialize_modal_interaction(modal_interaction_payload)
+
+        user_id, role_id = interaction.get_input("mentions").values
+        channel_id = interaction.get_input("channel").values[0]
+        assert interaction.resolved.members[user_id].user is interaction.resolved.users[user_id]
+        assert interaction.resolved.members[user_id].guild_id == interaction.guild_id
+        assert interaction.resolved.roles[role_id].guild_id == interaction.guild_id
+        assert interaction.resolved.channels[channel_id].name == "discord-announcements"
+
+    def test_deserialize_modal_interaction_with_file_upload_in_dm(
+        self, entity_factory_impl, modal_interaction_payload, user_payload, attachment_payload
+    ):
+        for field in ("guild_id", "guild_locale", "member", "message"):
+            del modal_interaction_payload[field]
+        modal_interaction_payload["user"] = user_payload
+        modal_interaction_payload["channel"] = {"type": 1, "id": "123"}
+        modal_interaction_payload["data"]["components"] = [
+            {
+                "type": 18,
+                "id": 1,
+                "component": {"type": 19, "id": 2, "custom_id": "file", "values": [attachment_payload["id"]]},
+            }
+        ]
+        del attachment_payload["flags"]
+        modal_interaction_payload["data"]["resolved"] = {"attachments": {attachment_payload["id"]: attachment_payload}}
+
+        interaction = entity_factory_impl.deserialize_modal_interaction(modal_interaction_payload)
+
+        assert interaction.guild_id is None
+        assert interaction.message is None
+        file_id = interaction.get_input("file").values[0]
+        assert interaction.resolved.attachments[file_id].filename == attachment_payload["filename"]
+        assert interaction.resolved.attachments[file_id].is_ephemeral is True
 
     def test_deserialize_modal_interaction_with_user(
         self, entity_factory_impl, modal_interaction_payload, user_payload
@@ -6617,6 +6677,98 @@ class TestEntityFactoryImpl:
         modal_components = entity_factory_impl._deserialize_modal_components([{"type": 9999}])
 
         assert len(modal_components) == 0
+
+    def test__deserialize_modal_components_with_unknown_children(self, entity_factory_impl, text_input_payload):
+        components = entity_factory_impl._deserialize_modal_components(
+            [
+                {"type": 10, "id": 0},
+                {"type": 18, "id": 1, "component": {"type": 9999}},
+                {"type": 1, "id": 2, "components": [{"type": 9999}]},
+                {"type": 18, "id": 3, "component": text_input_payload},
+                {"type": 1, "id": 4, "components": [{"type": 9999}, text_input_payload]},
+            ]
+        )
+
+        display, label, row = components
+        assert display == modals.ModalTextDisplayComponent(type=component_models.ComponentType.TEXT_DISPLAY, id=0)
+        assert isinstance(label, modals.ModalLabelComponent)
+        assert label.type is component_models.ComponentType.LABEL
+        assert label.id == 3
+        assert label.component == modals.ModalTextInputComponent(
+            type=component_models.ComponentType.TEXT_INPUT, id=3904875, custom_id="name", value="Wumpus"
+        )
+        assert row.components == [label.component]
+
+    @pytest.mark.parametrize(
+        ("type_", "model"),
+        [
+            (5, modals.ModalUserSelectMenuComponent),
+            (6, modals.ModalRoleSelectMenuComponent),
+            (7, modals.ModalMentionableSelectMenuComponent),
+            (8, modals.ModalChannelSelectMenuComponent),
+            (19, modals.ModalFileUploadComponent),
+        ],
+    )
+    def test__deserialize_modal_input_with_snowflakes(self, entity_factory_impl, type_, model):
+        component = entity_factory_impl._deserialize_modal_input(
+            {"type": type_, "id": 0, "custom_id": "selection", "values": ["1234", "5678"]}
+        )
+
+        assert isinstance(component, model)
+        assert component.type is component_models.ComponentType(type_)
+        assert component.id == 0
+        assert component.custom_id == "selection"
+        assert component.values == [1234, 5678]
+        assert all(isinstance(value, snowflakes.Snowflake) for value in component.values)
+
+    @pytest.mark.parametrize(
+        ("type_", "model"), [(3, modals.ModalTextSelectMenuComponent), (22, modals.ModalCheckboxGroupComponent)]
+    )
+    def test__deserialize_modal_input_with_strings(self, entity_factory_impl, type_, model):
+        component = entity_factory_impl._deserialize_modal_input(
+            {"type": type_, "id": 12, "custom_id": "choice", "values": ["0", "blue"]}
+        )
+
+        assert component == model(
+            type=component_models.ComponentType(type_), id=12, custom_id="choice", values=["0", "blue"]
+        )
+
+    @pytest.mark.parametrize("value", [None, "0", "blue"])
+    def test__deserialize_modal_radio_group(self, entity_factory_impl, value):
+        component = entity_factory_impl._deserialize_modal_input(
+            {"type": 21, "id": 12, "custom_id": "choice", "value": value}
+        )
+
+        assert component == modals.ModalRadioGroupComponent(
+            type=component_models.ComponentType.RADIO_GROUP, id=12, custom_id="choice", value=value
+        )
+
+    @pytest.mark.parametrize("value", [False, True])
+    def test__deserialize_modal_checkbox(self, entity_factory_impl, value):
+        component = entity_factory_impl._deserialize_modal_input(
+            {"type": 23, "id": 12, "custom_id": "notify", "value": value}
+        )
+
+        assert isinstance(component, modals.ModalCheckboxComponent)
+        assert component.type is component_models.ComponentType.CHECKBOX
+        assert component.is_checked is value
+
+    @pytest.mark.parametrize(
+        ("type_", "attribute", "expected"),
+        [
+            (4, "value", ""),
+            (21, "value", None),
+            (23, "is_checked", False),
+            (3, "values", []),
+            (5, "values", []),
+            (19, "values", []),
+            (22, "values", []),
+        ],
+    )
+    def test__deserialize_modal_input_with_omitted_value(self, entity_factory_impl, type_, attribute, expected):
+        component = entity_factory_impl._deserialize_modal_input({"type": type_, "id": 1, "custom_id": "optional"})
+
+        assert getattr(component, attribute) == expected
 
     @pytest.mark.skip("Pending removal.")
     @pytest.mark.parametrize(

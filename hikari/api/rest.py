@@ -9141,9 +9141,10 @@ class RESTClient(traits.NetworkSettingsAware, abc.ABC):
         custom_id
             Developer set custom ID used for identifying interactions with this modal.
         component
-            A component builders to send in this modal.
+            A single label, text display, or legacy action row.
         components
-            A sequence of component builders to send in this modal.
+            Up to five top-level modal components. Wrap each input in a
+            [`hikari.api.special_endpoints.LabelComponentBuilder`][].
 
         Raises
         ------
@@ -9163,7 +9164,9 @@ class RESTClient(traits.NetworkSettingsAware, abc.ABC):
 
     @abc.abstractmethod
     def build_modal_action_row(self) -> special_endpoints.ModalActionRowBuilder:
-        """Build an action row modal component for use in interactions and REST calls.
+        """Build a legacy modal action row containing a text input.
+
+        Use [`hikari.impl.special_endpoints.LabelComponentBuilder`][] to label new modal inputs.
 
         Returns
         -------

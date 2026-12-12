@@ -7603,11 +7603,40 @@ class TestRESTClientImplAsync:
             auth=None,
         )
 
-    async def test_create_modal_response_when_both_component_and_components_passed(self, rest_client):
-        with pytest.raises(ValueError, match="Must specify exactly only one of 'component' or 'components'"):
-            await rest_client.create_modal_response(
-                StubModel(1235431), "snek", title="title", custom_id="idd", component="not none", components=[]
-            )
+    async def test_create_modal_response_with_label_and_text_display(self, rest_client):
+        rest_client._request = mock.AsyncMock(return_value={"interaction": "callback"})
+        components = [
+            special_endpoints.TextDisplayComponentBuilder(content="Set your preferences."),
+            special_endpoints.LabelComponentBuilder(
+                label="Receive updates",
+                component=special_endpoints.CheckboxBuilder(custom_id="updates", is_default=False),
+            ),
+        ]
+
+        await rest_client.create_modal_response(
+            1235431, "snek", title="Preferences", custom_id="prefs", components=components
+        )
+
+        assert rest_client._request.await_args.kwargs["json"] == {
+            "type": 9,
+            "data": {
+                "title": "Preferences",
+                "custom_id": "prefs",
+                "components": [
+                    {"type": 10, "content": "Set your preferences."},
+                    {
+                        "type": 18,
+                        "label": "Receive updates",
+                        "component": {"type": 23, "custom_id": "updates", "default": False},
+                    },
+                ],
+            },
+        }
+
+    @pytest.mark.parametrize("kwargs", [{}, {"component": mock.Mock(), "components": []}])
+    async def test_create_modal_response_requires_one_component_argument(self, rest_client, kwargs):
+        with pytest.raises(ValueError, match="Specify exactly one of 'component' or 'components'"):
+            await rest_client.create_modal_response(1235431, "snek", title="title", custom_id="idd", **kwargs)
 
     async def test_fetch_scheduled_event(self, rest_client: rest.RESTClientImpl):
         expected_route = routes.GET_GUILD_SCHEDULED_EVENT.compile(guild=453123, scheduled_event=222332323)

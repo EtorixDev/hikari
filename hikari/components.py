@@ -96,55 +96,22 @@ class ComponentType(int, enums.Enum):
     """
 
     TEXT_SELECT_MENU = 3
-    """A text select component.
-
-    !!! note
-        This cannot be top-level and must be within a container component such
-        as [`hikari.components.ComponentType.ACTION_ROW`][].
-    """
+    """A text select menu within a message action row or modal label."""
 
     TEXT_INPUT = 4
-    """A text input component.
-
-    !!! note
-        This component may only be used inside a modal container.
-
-    !!! note
-        This cannot be top-level and must be within a container component such
-        as [`hikari.components.ComponentType.ACTION_ROW`][].
-    """
+    """A text input within a modal label or legacy action row."""
 
     USER_SELECT_MENU = 5
-    """A user select component.
-
-    !!! note
-        This cannot be top-level and must be within a container component such
-        as [`hikari.components.ComponentType.ACTION_ROW`][].
-    """
+    """A user select menu within a message action row or modal label."""
 
     ROLE_SELECT_MENU = 6
-    """A role select component.
-
-    !!! note
-        This cannot be top-level and must be within a container component such
-        as [`hikari.components.ComponentType.ACTION_ROW`][].
-    """
+    """A role select menu within a message action row or modal label."""
 
     MENTIONABLE_SELECT_MENU = 7
-    """A mentionable (users and roles) select component.
-
-    !!! note
-        This cannot be top-level and must be within a container component such
-        as [`hikari.components.ComponentType.ACTION_ROW`][].
-    """
+    """A user and role select menu within a message action row or modal label."""
 
     CHANNEL_SELECT_MENU = 8
-    """A channel select component.
-
-    !!! note
-        This cannot be top-level and must be within a container component such
-        as [`hikari.components.ComponentType.ACTION_ROW`][].
-    """
+    """A channel select menu within a message action row or modal label."""
 
     SECTION = 9
     """A section component.
@@ -155,7 +122,7 @@ class ComponentType(int, enums.Enum):
     """
 
     TEXT_DISPLAY = 10
-    """A text display component."""
+    """A text display within a message or at the top level of a modal."""
 
     THUMBNAIL = 11
     """A thumbnail component.
@@ -181,6 +148,21 @@ class ComponentType(int, enums.Enum):
         As this is a container component it can never be contained within another
         component and therefore will always be top-level.
     """
+
+    LABEL = 18
+    """A top-level modal component that labels a single input."""
+
+    FILE_UPLOAD = 19
+    """A file upload input within a modal label."""
+
+    RADIO_GROUP = 21
+    """A group of mutually exclusive options within a modal label."""
+
+    CHECKBOX_GROUP = 22
+    """A group of independently selectable options within a modal label."""
+
+    CHECKBOX = 23
+    """A single checkbox within a modal label."""
 
 
 @typing.final
@@ -298,7 +280,7 @@ class PartialComponent:
     """The type of component this is."""
 
     id: int = attrs.field()
-    """The ID of the interaction."""
+    """The ID of this component within its message or modal."""
 
 
 AllowedComponentsT = typing.TypeVar("AllowedComponentsT", bound="PartialComponent")
@@ -312,12 +294,12 @@ class ActionRowComponent(PartialComponent, typing.Generic[AllowedComponentsT]):
     """Sequence of the components contained within this row."""
 
     @typing.overload
-    def __getitem__(self, index: int, /) -> PartialComponent: ...
+    def __getitem__(self, index: int, /) -> AllowedComponentsT: ...
 
     @typing.overload
     def __getitem__(self, slice_: slice, /) -> typing.Sequence[AllowedComponentsT]: ...
 
-    def __getitem__(self, index_or_slice: int | slice, /) -> PartialComponent | typing.Sequence[AllowedComponentsT]:
+    def __getitem__(self, index_or_slice: int | slice, /) -> AllowedComponentsT | typing.Sequence[AllowedComponentsT]:
         return self.components[index_or_slice]
 
     def __iter__(self) -> typing.Iterator[AllowedComponentsT]:
@@ -425,10 +407,10 @@ class ChannelSelectMenuComponent(SelectMenuComponent):
 
 @attrs.define(kw_only=True, weakref_slot=False)
 class TextInputComponent(PartialComponent):
-    """Represents a text input component."""
+    """A text input submitted in a modal label or legacy action row."""
 
     custom_id: str = attrs.field(repr=True)
-    """Developer set custom ID used for identifying interactions with this modal."""
+    """The developer-defined identifier for this text input."""
 
     value: str = attrs.field(repr=True)
     """Value provided for this text input."""
@@ -754,17 +736,12 @@ The following values are valid for this:
 * [`hikari.components.SelectMenuComponent`][]
 """  # noqa: E501
 ModalComponentTypesT = TextInputComponent
-"""Type hint of the [`hikari.components.PartialComponent`][] that be contained in a [`hikari.components.PartialComponent`][].
-
-The following values are valid for this:
-
-* [`hikari.components.TextInputComponent`][]
-"""  # noqa: E501
+"""Type of input that a legacy modal action row can contain."""
 
 MessageActionRowComponent = ActionRowComponent[MessageComponentTypesT]
 """A message action row component."""
 ModalActionRowComponent = ActionRowComponent[ModalComponentTypesT]
-"""A modal action row component."""
+"""A legacy modal action row containing text inputs."""
 
 COMPONENT_V2_TYPES: typing.Final[frozenset[ComponentType]] = frozenset(
     (
@@ -777,7 +754,7 @@ COMPONENT_V2_TYPES: typing.Final[frozenset[ComponentType]] = frozenset(
         ComponentType.CONTAINER,
     )
 )
-"""Set of the component types which are considered v2 components and can only be used with the appropriate flag.
+"""Component types that require the components v2 flag when used in messages.
 
 The following values are included in this:
 

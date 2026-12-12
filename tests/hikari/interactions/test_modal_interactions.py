@@ -25,10 +25,10 @@ import pytest
 
 from hikari import applications
 from hikari import components
+from hikari import modals
 from hikari import monetization
 from hikari import snowflakes
 from hikari import traits
-from hikari.impl import special_endpoints
 from hikari.interactions import base_interactions
 from hikari.interactions import modal_interactions
 
@@ -44,7 +44,7 @@ class TestModalInteraction:
         return modal_interactions.ModalInteraction(
             app=mock_app,
             id=snowflakes.Snowflake(2312312),
-            type=base_interactions.InteractionType.APPLICATION_COMMAND,
+            type=base_interactions.InteractionType.MODAL_SUBMIT,
             channel=object(),
             guild_id=snowflakes.Snowflake(5412231),
             member=object(),
@@ -57,14 +57,25 @@ class TestModalInteraction:
             locale="es-ES",
             guild_locale="en-US",
             app_permissions=543123,
-            components=special_endpoints.ModalActionRowBuilder(
-                id=9817398,
-                components=[
-                    components.TextInputComponent(
-                        type=components.ComponentType.TEXT_INPUT, id=9817398, custom_id="le id", value="le value"
-                    )
-                ],
-            ),
+            components=[
+                modals.ModalTextDisplayComponent(type=components.ComponentType.TEXT_DISPLAY, id=1),
+                modals.ModalLabelComponent(
+                    type=components.ComponentType.LABEL,
+                    id=2,
+                    component=modals.ModalCheckboxComponent(
+                        type=components.ComponentType.CHECKBOX, id=3, custom_id="notify", is_checked=False
+                    ),
+                ),
+                components.ActionRowComponent(
+                    type=components.ComponentType.ACTION_ROW,
+                    id=4,
+                    components=[
+                        components.TextInputComponent(
+                            type=components.ComponentType.TEXT_INPUT, id=5, custom_id="name", value="Wumpus"
+                        )
+                    ],
+                ),
+            ],
             entitlements=[
                 monetization.Entitlement(
                     id=snowflakes.Snowflake(123123),
@@ -86,6 +97,15 @@ class TestModalInteraction:
             context=applications.ApplicationContextType.PRIVATE_CHANNEL,
             attachment_size_limit=12345,
         )
+
+    def test_get_input_from_label(self, mock_modal_interaction):
+        assert mock_modal_interaction.get_input("notify") is mock_modal_interaction.components[1].component
+
+    def test_get_input_from_action_row(self, mock_modal_interaction):
+        assert mock_modal_interaction.get_input("name") is mock_modal_interaction.components[2][0]
+
+    def test_get_input_with_unknown_custom_id(self, mock_modal_interaction):
+        assert mock_modal_interaction.get_input("unknown") is None
 
     def test_build_response(self, mock_modal_interaction, mock_app):
         mock_app.rest.interaction_message_builder = mock.Mock()

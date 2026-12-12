@@ -37,17 +37,23 @@ __all__: typing.Sequence[str] = (
     "AutocompleteChoiceBuilder",
     "ButtonBuilder",
     "ChannelSelectMenuBuilder",
+    "CheckboxBuilder",
+    "CheckboxGroupBuilder",
     "CommandBuilder",
     "ComponentBuilder",
     "ContainerComponentBuilder",
     "ContextMenuCommandBuilder",
     "FileComponentBuilder",
+    "FileUploadComponentBuilder",
+    "GroupBuilder",
+    "GroupOptionBuilder",
     "InteractionAutocompleteBuilder",
     "InteractionDeferredBuilder",
     "InteractionMessageBuilder",
     "InteractionModalBuilder",
     "InteractionResponseBuilder",
     "InteractiveButtonBuilder",
+    "LabelComponentBuilder",
     "LinkButtonBuilder",
     "MediaGalleryComponentBuilder",
     "MediaGalleryItemBuilder",
@@ -55,6 +61,7 @@ __all__: typing.Sequence[str] = (
     "ModalActionRowBuilder",
     "PollAnswerBuilder",
     "PollBuilder",
+    "RadioGroupBuilder",
     "SectionComponentBuilder",
     "SelectMenuBuilder",
     "SelectOptionBuilder",
@@ -1072,7 +1079,19 @@ class InteractionModalBuilder(InteractionResponseBuilder, abc.ABC):
         Parameters
         ----------
         component
-            The component builder to add to this modal.
+            A label, text display, or legacy modal action row.
+        """
+
+    @abc.abstractmethod
+    def add_text_display(self, content: str, *, id: undefined.UndefinedOr[int] = undefined.UNDEFINED) -> Self:
+        """Add Markdown text to the modal outside its input fields.
+
+        Parameters
+        ----------
+        content
+            Text to display.
+        id
+            Optional component ID.
         """
 
 
@@ -1721,7 +1740,7 @@ class SelectOptionBuilder(abc.ABC):
 
 
 class SelectMenuBuilder(ComponentBuilder, abc.ABC):
-    """Builder class for a select menu."""
+    """Builder class for a select menu in a message action row or modal label."""
 
     __slots__: typing.Sequence[str] = ()
 
@@ -1733,7 +1752,17 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
     @property
     @abc.abstractmethod
     def is_disabled(self) -> bool:
-        """Whether the select menu should be marked as disabled."""
+        """Whether the select menu should be disabled in a message."""
+
+    @property
+    @abc.abstractmethod
+    def is_required(self) -> undefined.UndefinedOr[bool]:
+        """Whether the user must select an option in a modal. Defaults to true."""
+
+    @property
+    @abc.abstractmethod
+    def default_values(self) -> undefined.UndefinedOr[typing.Sequence[SelectMenuDefaultValueT]]:
+        """Preselected (ID, type) pairs for user, role, mentionable, or channel menus."""
 
     @property
     @abc.abstractmethod
@@ -1745,7 +1774,8 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
     def min_values(self) -> int:
         """Minimum number of options which must be chosen.
 
-        Defaults to 1.
+        Defaults to 0 in messages and 1 in modals. A minimum of 0 in a modal
+        requires `is_required=False`.
         Must be less than or equal to [`hikari.api.special_endpoints.SelectMenuBuilder.max_values`][] and greater
         than or equal to 0.
         """
@@ -1791,6 +1821,18 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
         """
 
     @abc.abstractmethod
+    def set_is_required(self, state: undefined.UndefinedOr[bool], /) -> Self:
+        """Set whether the menu requires a selection when used in a modal."""
+
+    @abc.abstractmethod
+    def set_default_values(self, values: undefined.UndefinedOr[typing.Sequence[SelectMenuDefaultValueT]], /) -> Self:
+        """Set the initially selected entities.
+
+        Each pair contains a snowflake and its type (`"user"`, `"role"`, or
+        `"channel"`). For text menus, mark individual options as defaults instead.
+        """
+
+    @abc.abstractmethod
     def set_placeholder(self, value: undefined.UndefinedOr[str], /) -> Self:
         """Set place-holder text to be shown when no option is selected.
 
@@ -1798,7 +1840,7 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
         ----------
         value
             Place-holder text to be displayed when no option is selected.
-            Max 100 characters.
+            Max 150 characters.
 
         Returns
         -------
@@ -1807,11 +1849,11 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
         """
 
     @abc.abstractmethod
-    def set_min_values(self, value: int, /) -> Self:
+    def set_min_values(self, value: undefined.UndefinedOr[int], /) -> Self:
         """Set the minimum amount of options which need to be selected for this menu.
 
         !!! note
-            This defaults to 1 if not set and must be greater than or equal to 0
+            This defaults to 0 in messages and 1 in modals. It must be greater than or equal to 0
             and less than or equal to [`hikari.api.special_endpoints.SelectMenuBuilder.max_values`][].
 
         Parameters
@@ -1844,6 +1886,20 @@ class SelectMenuBuilder(ComponentBuilder, abc.ABC):
             The builder object to enable chained calls.
         """
 
+    @abc.abstractmethod
+    @typing_extensions.override
+    def build(
+        self, *, in_label: bool = False
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        """Build the menu and its attachments.
+
+        Parameters
+        ----------
+        in_label
+            Include modal fields such as `required` and omit the message-only
+            `disabled` field. Label builders set this automatically.
+        """
+
 
 class TextSelectMenuBuilder(SelectMenuBuilder, abc.ABC, typing.Generic[_ParentT_co]):
     """Builder class for a text select menu."""
@@ -1859,6 +1915,10 @@ class TextSelectMenuBuilder(SelectMenuBuilder, abc.ABC, typing.Generic[_ParentT_
     @abc.abstractmethod
     def options(self) -> typing.Sequence[SelectOptionBuilder]:
         """Sequence of the options set for this select menu."""
+
+    @abc.abstractmethod
+    def add_raw_option(self, option: SelectOptionBuilder, /) -> Self:
+        """Append an existing option to this menu."""
 
     @abc.abstractmethod
     def add_option(
@@ -1922,7 +1982,7 @@ class ChannelSelectMenuBuilder(SelectMenuBuilder, abc.ABC):
 
 
 class TextInputBuilder(ComponentBuilder, abc.ABC):
-    """Builder class for text inputs components."""
+    """Builder for a text input inside a label or legacy modal action row."""
 
     __slots__: typing.Sequence[str] = ()
 
@@ -1944,8 +2004,8 @@ class TextInputBuilder(ComponentBuilder, abc.ABC):
 
     @property
     @abc.abstractmethod
-    def label(self) -> str:
-        """Label above this text input."""
+    def label(self) -> undefined.UndefinedOr[str]:
+        """Inline label used only in legacy modal action rows."""
 
     @property
     @abc.abstractmethod
@@ -2008,8 +2068,8 @@ class TextInputBuilder(ComponentBuilder, abc.ABC):
         """
 
     @abc.abstractmethod
-    def set_label(self, label: str, /) -> Self:
-        """Set the label above this text input.
+    def set_label(self, label: undefined.UndefinedOr[str], /) -> Self:
+        """Set the inline label for a legacy modal action row.
 
         Parameters
         ----------
@@ -2095,6 +2155,19 @@ class TextInputBuilder(ComponentBuilder, abc.ABC):
         -------
         TextInputBuilder
             The builder object to enable chained calls.
+        """
+
+    @abc.abstractmethod
+    @typing_extensions.override
+    def build(
+        self, *, in_label: bool = False
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        """Build the text input and its attachments.
+
+        Parameters
+        ----------
+        in_label
+            Omit the legacy inline label. Label builders set this automatically.
         """
 
 
@@ -2381,7 +2454,10 @@ class MessageActionRowBuilder(ComponentBuilder, abc.ABC):
 
 
 class ModalActionRowBuilder(ComponentBuilder, abc.ABC):
-    """Builder class for modal action row components."""
+    """Builder for legacy modal action rows.
+
+    Use [`hikari.api.special_endpoints.LabelComponentBuilder`][] for new modals.
+    """
 
     __slots__: typing.Sequence[str] = ()
 
@@ -2400,16 +2476,10 @@ class ModalActionRowBuilder(ComponentBuilder, abc.ABC):
     def add_component(self, component: ModalActionRowBuilderComponentsT, /) -> Self:
         """Add a component to this action row builder.
 
-        !!! warning
-            It is generally better to use
-            [`hikari.api.special_endpoints.MessageActionRowBuilder.add_interactive_button`][]
-            and [`hikari.api.special_endpoints.MessageActionRowBuilder.add_select_menu`][]
-            to add your component to the builder. Those methods utilize this one.
-
         Parameters
         ----------
         component
-            The component builder to add to the action row.
+            A text input with an inline label.
 
         Returns
         -------
@@ -2461,6 +2531,283 @@ class ModalActionRowBuilder(ComponentBuilder, abc.ABC):
         ModalActionRowBuilder
             The modal action row builder to enable call chaining.
         """
+
+
+class LabelComponentBuilder(ComponentBuilder, abc.ABC):
+    """Builder for a modal label containing one interactive component."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.LABEL]:
+        """Type of this component."""
+
+    @property
+    @abc.abstractmethod
+    def label(self) -> str:
+        """Label for the input, up to 45 characters."""
+
+    @property
+    @abc.abstractmethod
+    def description(self) -> undefined.UndefinedOr[str]:
+        """Additional instructions for the input, up to 100 characters."""
+
+    @property
+    @abc.abstractmethod
+    def component(self) -> LabelBuilderComponentsT:
+        """Text input, select menu, file upload, radio group, checkbox group, or checkbox."""
+
+    @abc.abstractmethod
+    def set_label(self, label: str, /) -> Self:
+        """Set the input's label."""
+
+    @abc.abstractmethod
+    def set_description(self, description: undefined.UndefinedOr[str], /) -> Self:
+        """Set the input's description."""
+
+    @abc.abstractmethod
+    def set_component(self, component: LabelBuilderComponentsT, /) -> Self:
+        """Replace the input inside this label."""
+
+
+class FileUploadComponentBuilder(ComponentBuilder, abc.ABC):
+    """Builder for a file upload field inside a modal label."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.FILE_UPLOAD]:
+        """Type of this component."""
+
+    @property
+    @abc.abstractmethod
+    def custom_id(self) -> str:
+        """Identifier for this field in the modal submission."""
+
+    @property
+    @abc.abstractmethod
+    def min_values(self) -> undefined.UndefinedOr[int]:
+        """Minimum file count, from 0 to 10. Only optional fields allow 0. Defaults to 1."""
+
+    @property
+    @abc.abstractmethod
+    def max_values(self) -> undefined.UndefinedOr[int]:
+        """Maximum file count, from 1 to 10. Defaults to 1."""
+
+    @property
+    @abc.abstractmethod
+    def file_types(self) -> undefined.UndefinedOr[typing.Sequence[str]]:
+        """Up to 10 file filters, such as `image`, `audio`, `video`, or `.pdf`.
+
+        Discord filters by file extension only.
+        """
+
+    @property
+    @abc.abstractmethod
+    def is_required(self) -> undefined.UndefinedOr[bool]:
+        """Whether the user must upload a file. Defaults to true."""
+
+    @abc.abstractmethod
+    def set_custom_id(self, custom_id: str, /) -> Self:
+        """Set the identifier for this field."""
+
+    @abc.abstractmethod
+    def set_min_values(self, min_values: undefined.UndefinedOr[int], /) -> Self:
+        """Set the minimum number of files to upload."""
+
+    @abc.abstractmethod
+    def set_max_values(self, max_values: undefined.UndefinedOr[int], /) -> Self:
+        """Set the maximum number of files to upload."""
+
+    @abc.abstractmethod
+    def set_file_types(self, file_types: undefined.UndefinedOr[typing.Sequence[str]], /) -> Self:
+        """Set the file type filters for this field."""
+
+    @abc.abstractmethod
+    def set_is_required(self, state: undefined.UndefinedOr[bool], /) -> Self:
+        """Set whether the user must upload a file."""
+
+
+class GroupOptionBuilder(abc.ABC):
+    """Builder for a radio or checkbox group option."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    def label(self) -> str:
+        """Text displayed beside the option, up to 100 characters."""
+
+    @property
+    @abc.abstractmethod
+    def value(self) -> str:
+        """Value submitted when the option is selected, up to 100 characters."""
+
+    @property
+    @abc.abstractmethod
+    def description(self) -> undefined.UndefinedOr[str]:
+        """Additional text for the option, up to 100 characters."""
+
+    @property
+    @abc.abstractmethod
+    def is_default(self) -> undefined.UndefinedOr[bool]:
+        """Whether the option is initially selected."""
+
+    @abc.abstractmethod
+    def set_label(self, label: str, /) -> Self:
+        """Set the option's label."""
+
+    @abc.abstractmethod
+    def set_value(self, value: str, /) -> Self:
+        """Set the option's submitted value."""
+
+    @abc.abstractmethod
+    def set_description(self, description: undefined.UndefinedOr[str], /) -> Self:
+        """Set the option's description."""
+
+    @abc.abstractmethod
+    def set_is_default(self, state: undefined.UndefinedOr[bool], /) -> Self:
+        """Set whether the option is initially selected."""
+
+    @abc.abstractmethod
+    def build(self) -> typing.MutableMapping[str, typing.Any]:
+        """Build the JSON object for this option."""
+
+
+class GroupBuilder(ComponentBuilder, abc.ABC):
+    """Common interface for radio and checkbox groups in modal labels."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    def custom_id(self) -> str:
+        """Identifier for this group in the modal submission."""
+
+    @property
+    @abc.abstractmethod
+    def options(self) -> typing.Sequence[GroupOptionBuilder]:
+        """Options displayed in this group, in order."""
+
+    @property
+    @abc.abstractmethod
+    def is_required(self) -> undefined.UndefinedOr[bool]:
+        """Whether the user must select an option. Defaults to true."""
+
+    @abc.abstractmethod
+    def set_custom_id(self, custom_id: str, /) -> Self:
+        """Set the identifier for this group."""
+
+    @abc.abstractmethod
+    def set_is_required(self, state: undefined.UndefinedOr[bool], /) -> Self:
+        """Set whether the user must select an option."""
+
+    @abc.abstractmethod
+    def add_raw_option(self, option: GroupOptionBuilder, /) -> Self:
+        """Append an existing option to this group."""
+
+    @abc.abstractmethod
+    def add_option(
+        self,
+        label: str,
+        value: str,
+        /,
+        *,
+        description: undefined.UndefinedOr[str] = undefined.UNDEFINED,
+        is_default: undefined.UndefinedOr[bool] = undefined.UNDEFINED,
+    ) -> Self:
+        """Append an option to this group.
+
+        Parameters
+        ----------
+        label
+            Text displayed beside the option.
+        value
+            Value submitted when the option is selected.
+        description
+            Additional text for the option.
+        is_default
+            Whether the option is initially selected.
+        """
+
+
+class RadioGroupBuilder(GroupBuilder, abc.ABC):
+    """Builder for a single choice from 2 to 10 options, with at most one default."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.RADIO_GROUP]:
+        """Type of this component."""
+
+
+class CheckboxGroupBuilder(GroupBuilder, abc.ABC):
+    """Builder for a group of 1 to 10 checkboxes inside a modal label."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.CHECKBOX_GROUP]:
+        """Type of this component."""
+
+    @property
+    @abc.abstractmethod
+    def min_values(self) -> undefined.UndefinedOr[int]:
+        """Minimum selections, from 0 to 10. Only optional groups allow 0. Defaults to 1."""
+
+    @property
+    @abc.abstractmethod
+    def max_values(self) -> undefined.UndefinedOr[int]:
+        """Maximum selections, from 1 to 10. Defaults to the number of options."""
+
+    @abc.abstractmethod
+    def set_min_values(self, min_values: undefined.UndefinedOr[int], /) -> Self:
+        """Set the minimum number of selections."""
+
+    @abc.abstractmethod
+    def set_max_values(self, max_values: undefined.UndefinedOr[int], /) -> Self:
+        """Set the maximum number of selections."""
+
+
+class CheckboxBuilder(ComponentBuilder, abc.ABC):
+    """Builder for a single checkbox inside a modal label.
+
+    Use a checkbox group with one option to require the user to check it.
+    """
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.CHECKBOX]:
+        """Type of this component."""
+
+    @property
+    @abc.abstractmethod
+    def custom_id(self) -> str:
+        """Identifier for this checkbox in the modal submission."""
+
+    @property
+    @abc.abstractmethod
+    def is_default(self) -> undefined.UndefinedOr[bool]:
+        """Whether the checkbox is initially checked."""
+
+    @abc.abstractmethod
+    def set_custom_id(self, custom_id: str, /) -> Self:
+        """Set the identifier for this checkbox."""
+
+    @abc.abstractmethod
+    def set_is_default(self, state: undefined.UndefinedOr[bool], /) -> Self:
+        """Set whether the checkbox is initially checked."""
 
 
 class SectionComponentBuilder(ComponentBuilder, abc.ABC):
@@ -2525,7 +2872,7 @@ class SectionComponentBuilder(ComponentBuilder, abc.ABC):
 
 
 class TextDisplayComponentBuilder(ComponentBuilder, abc.ABC):
-    """Builder class for text display components."""
+    """Builder for Markdown text in a message or at the top level of a modal."""
 
     __slots__: typing.Sequence[str] = ()
 
@@ -2963,9 +3310,20 @@ class PollAnswerBuilder(abc.ABC):
 
 
 if typing.TYPE_CHECKING:
+    SelectMenuDefaultValueT = tuple[snowflakes.Snowflakeish, typing.Literal["user", "role", "channel"]]
+
     MessageActionRowBuilderComponentsT = ButtonBuilder | SelectMenuBuilder
 
     ModalActionRowBuilderComponentsT = TextInputBuilder
+
+    LabelBuilderComponentsT = (
+        TextInputBuilder
+        | SelectMenuBuilder
+        | FileUploadComponentBuilder
+        | RadioGroupBuilder
+        | CheckboxGroupBuilder
+        | CheckboxBuilder
+    )
 
     ContainerBuilderComponentsT = (
         MessageActionRowBuilder
