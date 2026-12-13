@@ -166,6 +166,33 @@ class TestEventManagerImpl:
             shard.request_guild_members.assert_awaited_once_with(456, include_presences=True, nonce=event.chunk_nonce)
 
     @pytest.mark.asyncio
+    async def test_unsent_member_request_keeps_nonce_across_resumes(
+        self, stateless_event_manager_impl, shard, event_factory
+    ):
+        manager = stateless_event_manager_impl
+        manager.subscribe(shard_events.MemberChunkEvent, mock.AsyncMock())
+        manager.subscribe(guild_events.GuildAvailableEvent, mock.AsyncMock())
+        event = event_factory.deserialize_guild_available_event.return_value
+        event.guild.id = 456
+        shard.request_guild_members = mock.AsyncMock(
+            side_effect=[errors.ComponentStateConflictError(reason="closed"), None]
+        )
+        shard.is_connected = False
+        manager.consume_raw_event("GUILD_CREATE", shard, {"id": "456", "large": True, "unavailable": False})
+
+        shard.is_connected = True
+        manager.consume_raw_event("RESUMED", shard, {})
+        shard.is_connected = False
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        shard.is_connected = True
+        manager.consume_raw_event("RESUMED", shard, {})
+        await asyncio.sleep(0)
+
+        request = mock.call(456, include_presences=True, nonce=event.chunk_nonce)
+        assert shard.request_guild_members.await_args_list == [request, request]
+
+    @pytest.mark.asyncio
     async def test_replay_without_remaining_chunk_listener(self, stateless_event_manager_impl, shard):
         manager = stateless_event_manager_impl
         listener = mock.AsyncMock()

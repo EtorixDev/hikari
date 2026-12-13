@@ -104,13 +104,13 @@ async def _request_guild_members(
     *,
     include_presences: bool,
     nonce: str,
-) -> None:
+) -> bool:
     try:
         await shard.request_guild_members(guild, include_presences=include_presences, nonce=nonce)
-
-    # Ignore errors raised by a shard shutting down
     except errors.ComponentStateConflictError:
-        pass
+        return False
+
+    return True
 
 
 class EventManagerImpl(event_manager_base.EventManagerBase):
@@ -137,7 +137,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         self._cache = cache
         self._auto_chunk_members = auto_chunk_members
         self._entity_factory = entity_factory
-        self._guild_member_request_tasks: dict[int, dict[snowflakes.Snowflake, asyncio.Task[None]]] = {}
+        self._guild_member_request_tasks: dict[int, dict[snowflakes.Snowflake, asyncio.Task[bool]]] = {}
         self._pending_member_requests: dict[int, dict[snowflakes.Snowflake, str | None]] = {}
 
         components = cache.settings.components if cache else config.CacheComponents.NONE
@@ -156,22 +156,31 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
     def _schedule_member_request(
         self, shard: gateway_shard.GatewayShard, guild_id: snowflakes.Snowflake, nonce: str | None
     ) -> None:
-        if nonce is None:
-            nonce = f"{shard.id}.{_fixed_size_nonce()}"
+        request_nonce = nonce or f"{shard.id}.{_fixed_size_nonce()}"
 
         include_presences = bool(self._intents & intents_.Intents.GUILD_PRESENCES)
         task = asyncio.create_task(
-            _request_guild_members(shard, guild_id, include_presences=include_presences, nonce=nonce),
+            _request_guild_members(shard, guild_id, include_presences=include_presences, nonce=request_nonce),
             name=f"{shard.id}:{guild_id} guild create members request",
         )
         tasks = self._guild_member_request_tasks.setdefault(shard.id, {})
         tasks[guild_id] = task
 
-        def remove_request(done: asyncio.Task[None]) -> None:
-            if tasks.get(guild_id) is done:
-                del tasks[guild_id]
+        def finish_request(done: asyncio.Task[bool]) -> None:
+            if self._guild_member_request_tasks.get(shard.id, {}).get(guild_id) is not done:
+                return
 
-        task.add_done_callback(remove_request)
+            del tasks[guild_id]
+            if done.cancelled() or done.result():
+                return
+
+            # A second resume may already have arrived before this callback.
+            if not shard.is_connected:
+                self._pending_member_requests.setdefault(shard.id, {})[guild_id] = nonce
+            elif nonce is not None or self._needs_member_chunks():
+                self._schedule_member_request(shard, guild_id, nonce)
+
+        task.add_done_callback(finish_request)
 
     @typing_extensions.override
     def consume_raw_event(
