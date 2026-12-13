@@ -1453,6 +1453,8 @@ class CacheImpl(cache.MutableCache):
         guild_record = self._get_or_create_guild_record(presence.guild_id)
         if guild_record.presences is None:
             guild_record.presences = collections.FreezableDict()
+        elif previous := guild_record.presences.get(presence.user_id):
+            self._remove_presence_assets(previous)
 
         guild_record.presences[presence.user_id] = presence_data
 
