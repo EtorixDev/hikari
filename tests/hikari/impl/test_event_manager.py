@@ -1056,6 +1056,22 @@ class TestEventManagerImpl:
         event_factory.deserialize_guild_member_add_event.assert_called_once_with(shard, payload)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
+    @pytest.mark.parametrize("event_name", ["guild_member_add", "guild_member_update"])
+    def test_member_events_only_cache_my_member(self, event_manager_impl, shard, event_factory, event_name):
+        event_manager_impl._cache.settings.only_my_member = True
+        shard.get_user_id.return_value = 123
+        handler = getattr(event_manager_impl, f"on_{event_name}")
+        deserialize = getattr(event_factory, f"deserialize_{event_name}_event")
+        other = mock.Mock(id=456)
+        me = mock.Mock(id=123)
+        deserialize.side_effect = [mock.Mock(member=other), mock.Mock(member=me)]
+
+        handler(shard, {"guild_id": 789, "user": {"id": 456}})
+        handler(shard, {"guild_id": 789, "user": {"id": 123}})
+
+        event_manager_impl._cache.update_member.assert_called_once_with(me)
+        assert event_manager_impl.dispatch.call_count == 2
+
     def test_on_guild_member_add_stateless(self, stateless_event_manager_impl, shard, event_factory):
         payload = {}
 
@@ -1126,6 +1142,20 @@ class TestEventManagerImpl:
         event_manager_impl._cache.set_member.assert_called_once_with(123)
         event_manager_impl._cache.set_presence.assert_called_once_with(456)
         event_factory.deserialize_guild_member_chunk_event.assert_called_once_with(shard, payload)
+        event_manager_impl.dispatch.assert_called_once_with(event)
+
+    @pytest.mark.parametrize("members", [{123: "me", 456: "other"}, {456: "other"}])
+    def test_on_guild_members_chunk_only_my_member(self, event_manager_impl, shard, event_factory, members):
+        event_manager_impl._cache.settings.only_my_member = True
+        shard.get_user_id.return_value = 123
+        event = event_factory.deserialize_guild_member_chunk_event.return_value
+        event.members = members
+        event.presences = {456: "presence"}
+
+        event_manager_impl.on_guild_members_chunk(shard, {})
+
+        assert event_manager_impl._cache.set_member.call_args_list == ([mock.call("me")] if 123 in members else [])
+        event_manager_impl._cache.set_presence.assert_called_once_with("presence")
         event_manager_impl.dispatch.assert_called_once_with(event)
 
     def test_on_guild_members_chunk_stateless(self, stateless_event_manager_impl, shard, event_factory):
