@@ -693,13 +693,26 @@ class GatewayShardImpl(shard.GatewayShard):
         await asyncio.shield(self._keep_alive_task)
 
     async def _send_json(self, data: data_binding.JSONObject, *, priority: bool = False) -> None:
-        if not priority:
-            await self._non_priority_rate_limit.acquire()
+        ws = self._ws
+        if ws is None:
+            msg = f"shard {self._shard_id} is not connected so it cannot be interacted with"
+            raise errors.ComponentStateConflictError(msg)
 
-        await self._total_rate_limit.acquire()
+        limiters = (self._total_rate_limit,) if priority else (self._non_priority_rate_limit, self._total_rate_limit)
+        for limiter in limiters:
+            try:
+                await limiter.acquire()
+            except asyncio.CancelledError:
+                # Closing a connection also cancels its limiter waiters. Preserve explicit task cancellation.
+                task = asyncio.current_task()
+                if ws is self._ws or (task is not None and task.cancelling()):
+                    raise
 
-        assert self._ws is not None
-        await self._ws.send_json(data)
+            if ws is not self._ws:
+                msg = f"shard {self._shard_id} disconnected while waiting to send a payload"
+                raise errors.ComponentStateConflictError(msg)
+
+        await ws.send_json(data)
 
     def _check_if_connected(self) -> None:
         if not self.is_connected:
@@ -981,16 +994,18 @@ class GatewayShardImpl(shard.GatewayShard):
             msg = f"Expected opcode {_HELLO} (HELLO), but received {initial_op}"
             raise errors.GatewayError(msg)
 
+        # Rate limits apply to one websocket connection.
+        now = time.time()
+        for limiter in (self._total_rate_limit, self._non_priority_rate_limit):
+            limiter.close()
+            limiter.move_window(now)
+
         # Spawn lifetime tasks
         heartbeat_interval = float(hello_payload[_D]["heartbeat_interval"]) / 1_000.0
         heartbeat_task = asyncio.create_task(
             self._heartbeat(heartbeat_interval), name=f"heartbeat (shard {self._shard_id})"
         )
         poll_events_task = asyncio.create_task(self._poll_events(), name=f"poll events (shard {self._shard_id})")
-
-        # Rate-limits are imposed per websocket connection
-        self._total_rate_limit.close()
-        self._non_priority_rate_limit.close()
 
         # Perform handshake
         if self._seq is None:
