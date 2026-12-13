@@ -1298,6 +1298,17 @@ class CacheImpl(cache.MutableCache):
         return guild_record.members[member.id]
 
     @typing_extensions.override
+    def update_member_references(self, member: guilds.Member, /) -> None:
+        if member.id not in self._user_entries:
+            return
+
+        guild_record = self._guild_entries.get(member.guild_id)
+        if guild_record and guild_record.members and member.id in guild_record.members:
+            self._set_member(member)
+        else:
+            self._set_user(member.user)
+
+    @typing_extensions.override
     def update_member(self, member: guilds.Member, /) -> tuple[guilds.Member | None, guilds.Member | None]:
         if not self._is_cache_enabled_for(config_api.CacheComponents.MEMBERS):
             return None, None

@@ -1464,6 +1464,19 @@ class MutableCache(Cache, abc.ABC):
             The object of the member to add to the cache.
         """
 
+    def update_member_references(self, member: guilds.Member, /) -> None:
+        """Refresh existing references to a member and their user without adding a member to the cache.
+
+        Caches which share member data with messages or voice states can
+        override this to keep those references up to date when only the
+        bot's member is cached.
+
+        Parameters
+        ----------
+        member
+            The member whose references should be refreshed.
+        """
+
     @abc.abstractmethod
     def update_member(self, member: guilds.Member, /) -> tuple[guilds.Member | None, guilds.Member | None]:
         """Update a member in the cache.
