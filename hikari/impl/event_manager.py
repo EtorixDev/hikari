@@ -624,7 +624,9 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         self.dispatch(event)
 
-    @event_manager_base.filtered(shard_events.MemberChunkEvent, config.CacheComponents.MEMBERS)
+    @event_manager_base.filtered(
+        shard_events.MemberChunkEvent, config.CacheComponents.MEMBERS | config.CacheComponents.PRESENCES
+    )
     def on_guild_members_chunk(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-members-chunk for more info."""
         event = self._event_factory.deserialize_guild_member_chunk_event(shard, payload)
