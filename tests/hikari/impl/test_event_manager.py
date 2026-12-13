@@ -429,7 +429,7 @@ class TestEventManagerImpl:
         event_factory.deserialize_guild_available_event.assert_not_called()
         event_factory.deserialize_guild_join_event.assert_not_called()
 
-        event_manager_impl._cache.update_guild.assert_not_called()
+        event_manager_impl._cache.set_guild.assert_not_called()
         event_manager_impl._cache.clear_guild_channels_for_guild.assert_not_called()
         event_manager_impl._cache.set_guild_channel.assert_not_called()
         event_manager_impl._cache.clear_emojis_for_guild.assert_not_called()
@@ -470,7 +470,7 @@ class TestEventManagerImpl:
             event_factory.deserialize_guild_join_event.assert_called_once_with(shard, payload)
             event = event_factory.deserialize_guild_join_event.return_value
 
-        event_manager_impl._cache.update_guild.assert_not_called()
+        event_manager_impl._cache.set_guild.assert_not_called()
         event_manager_impl._cache.clear_guild_channels_for_guild.assert_not_called()
         event_manager_impl._cache.set_guild_channel.assert_not_called()
         event_manager_impl._cache.clear_threads_for_guild.assert_not_called()
@@ -513,7 +513,7 @@ class TestEventManagerImpl:
         entity_factory.deserialize_gateway_guild.assert_called_once_with(
             payload, user_id=shard.get_user_id.return_value
         )
-        event_manager_impl._cache.update_guild.assert_not_called()
+        event_manager_impl._cache.set_guild.assert_not_called()
         event_manager_impl._cache.clear_guild_channels_for_guild.assert_not_called()
         event_manager_impl._cache.set_guild_channel.assert_not_called()
         event_manager_impl._cache.clear_threads_for_guild.assert_not_called()
@@ -542,6 +542,7 @@ class TestEventManagerImpl:
         self, event_manager_impl, shard, event_factory, entity_factory, include_unavailable, only_my_member
     ):
         payload = {"unavailable": False} if include_unavailable else {}
+        payload["stickers"] = [{"id": "1"}, {"id": "2"}]
         event_manager_impl._intents = intents.Intents.NONE
         event_manager_impl._cache_enabled_for = mock.Mock(return_value=True)
         event_manager_impl._enabled_for_event = mock.Mock(return_value=False)
@@ -570,7 +571,7 @@ class TestEventManagerImpl:
         entity_factory.deserialize_gateway_guild.assert_called_once_with(
             payload, user_id=shard.get_user_id.return_value
         )
-        event_manager_impl._cache.update_guild.assert_called_once_with(gateway_guild.guild.return_value)
+        event_manager_impl._cache.set_guild.assert_called_once_with(gateway_guild.guild.return_value)
         event_manager_impl._cache.clear_guild_channels_for_guild.assert_called_once_with(gateway_guild.id)
         event_manager_impl._cache.set_guild_channel.assert_has_calls([mock.call("channel1"), mock.call("channel2")])
         event_manager_impl._cache.clear_threads_for_guild.assert_called_once_with(gateway_guild.id)
@@ -715,6 +716,30 @@ class TestEventManagerImpl:
 
         request_guild_members.assert_not_called()
 
+    @pytest.mark.parametrize("payload", [{"unavailable": False}, {"unavailable": False, "stickers": []}])
+    def test_on_guild_create_clears_empty_collections(self, event_manager_impl, shard, event_factory, payload):
+        event_manager_impl._enabled_for_event = mock.Mock(return_value=True)
+        event = event_factory.deserialize_guild_available_event.return_value
+        event.guild.id = 123
+        event.channels = event.threads = event.emojis = event.stickers = {}
+        event.presences = event.voice_states = {}
+        event.members = {456: mock.Mock()}
+        event.roles = {123: mock.Mock()}
+
+        event_manager_impl.on_guild_create(shard, payload)
+
+        cache = event_manager_impl._cache
+        cache.clear_guild_channels_for_guild.assert_called_once_with(123)
+        cache.clear_threads_for_guild.assert_called_once_with(123)
+        cache.clear_emojis_for_guild.assert_called_once_with(123)
+        if "stickers" in payload:
+            cache.clear_stickers_for_guild.assert_called_once_with(123)
+        else:
+            cache.clear_stickers_for_guild.assert_not_called()
+
+        cache.clear_presences_for_guild.assert_called_once_with(123)
+        cache.clear_voice_states_for_guild.assert_called_once_with(123)
+
     def test_on_guild_update_when_stateless(self, stateless_event_manager_impl, shard, event_factory, entity_factory):
         stateless_event_manager_impl._intents = intents.Intents.NONE
         stateless_event_manager_impl._cache_enabled_for = mock.Mock(return_value=True)
@@ -728,7 +753,7 @@ class TestEventManagerImpl:
         stateless_event_manager_impl.dispatch.assert_not_called()
 
     def test_on_guild_update_stateful_and_dispatching(self, event_manager_impl, shard, event_factory, entity_factory):
-        payload = {"id": 123}
+        payload = {"id": 123, "stickers": [{"id": "444"}]}
         old_guild = object()
         mock_role = object()
         mock_emoji = object()
@@ -760,7 +785,7 @@ class TestEventManagerImpl:
     def test_on_guild_update_all_cache_components_and_not_dispatching(
         self, event_manager_impl, shard, event_factory, entity_factory
     ):
-        payload = {"id": 123}
+        payload = {"id": 123, "stickers": [{"id": "4"}]}
         mock_role = object()
         mock_emoji = object()
         mock_sticker = object()
@@ -774,7 +799,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_guild_update(shard, payload)
 
         entity_factory.deserialize_gateway_guild.assert_called_once_with(
-            {"id": 123}, user_id=shard.get_user_id.return_value
+            payload, user_id=shard.get_user_id.return_value
         )
         event_manager_impl._enabled_for_event.assert_called_once_with(guild_events.GuildUpdateEvent)
         event_manager_impl._cache.update_guild.assert_called_once_with(guild_definition.guild.return_value)
@@ -790,6 +815,23 @@ class TestEventManagerImpl:
         guild_definition.emojis.assert_called_once_with()
         guild_definition.roles.assert_called_once_with()
         guild_definition.guild.assert_called_once_with()
+
+    @pytest.mark.parametrize("payload", [{"id": 123}, {"id": 123, "stickers": []}])
+    def test_on_guild_update_empty_collections(self, event_manager_impl, shard, entity_factory, payload):
+        event_manager_impl._enabled_for_event = mock.Mock(return_value=False)
+        guild = entity_factory.deserialize_gateway_guild.return_value
+        guild.id = 123
+        guild.emojis.return_value = {}
+        guild.stickers.return_value = {}
+        guild.roles.return_value = {123: mock.Mock()}
+
+        event_manager_impl.on_guild_update(shard, payload)
+
+        event_manager_impl._cache.clear_emojis_for_guild.assert_called_once_with(123)
+        if "stickers" in payload:
+            event_manager_impl._cache.clear_stickers_for_guild.assert_called_once_with(123)
+        else:
+            event_manager_impl._cache.clear_stickers_for_guild.assert_not_called()
 
     def test_on_guild_update_no_cache_components_and_not_dispatching(
         self, event_manager_impl, shard, event_factory, entity_factory

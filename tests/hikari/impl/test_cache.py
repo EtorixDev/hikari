@@ -1262,8 +1262,20 @@ class TestCacheImpl:
 
         assert 452234123 not in cache_impl._guild_entries
 
-    @pytest.mark.skip(reason="TODO")
-    def test_update_guild(self, cache_impl): ...
+    def test_update_guild(self, cache_impl):
+        guild_id = snowflakes.Snowflake(123)
+        joined_at = datetime.datetime(2024, 1, 1, tzinfo=datetime.UTC)
+        guild = mock.Mock(guilds.GatewayGuild, id=guild_id, member_count=300, is_large=True, joined_at=joined_at)
+        cache_impl.set_guild(guild)
+
+        update = mock.Mock(guilds.GatewayGuild, id=guild_id, member_count=20, is_large=False, joined_at=None)
+        old, new = cache_impl.update_guild(update)
+
+        assert old.member_count == 300
+        assert new.member_count == 20
+        assert new.is_large is False
+        assert new.joined_at == joined_at
+        assert update.joined_at is None
 
     @pytest.mark.skip(reason="TODO")
     def test_clear_guild_channels(self, cache_impl): ...

@@ -587,11 +587,14 @@ class CacheImpl(cache.MutableCache):
         guild = copy.copy(guild)
         cached_guild = self.get_guild(guild.id)
 
-        # We have to manually update these because Inconsistency is Discord's middle name.
+        # GUILD_UPDATE omits fields that are only sent with GUILD_CREATE.
         if cached_guild:
-            guild.member_count = cached_guild.member_count
-            guild.joined_at = cached_guild.joined_at
-            guild.is_large = cached_guild.is_large
+            if guild.member_count is None:
+                guild.member_count = cached_guild.member_count
+            if guild.joined_at is None:
+                guild.joined_at = cached_guild.joined_at
+            if guild.is_large is None:
+                guild.is_large = cached_guild.is_large
 
         self.set_guild(guild)
         return cached_guild, self.get_guild(guild.id)
