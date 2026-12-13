@@ -750,6 +750,22 @@ class TestGatewayShardImplAsync:
         if replacement is not None:
             replacement.send_json.assert_not_awaited()
 
+    async def test__send_json_when_reconnect_closes_limiter(self, client):
+        client._ws = mock.AsyncMock()
+        limiter = client._non_priority_rate_limit
+        limiter.move_window(time.time())
+        limiter.remaining = 0
+        send = asyncio.create_task(client._send_json({}))
+        await asyncio.sleep(0)
+
+        client._ws = mock.AsyncMock()
+        limiter.close()
+
+        with pytest.raises(errors.ComponentStateConflictError):
+            await send
+
+        client._ws.send_json.assert_not_awaited()
+
     async def test__send_json_when_priority(self, client):
         client._total_rate_limit = mock.AsyncMock()
         client._non_priority_rate_limit = mock.AsyncMock()
@@ -1078,6 +1094,10 @@ class TestGatewayShardImplAsync:
         client._handshake_event = mock.Mock()
         client._seq = 1234
         client._session_id = "some session id"
+        limiters = (client._non_priority_rate_limit, client._total_rate_limit)
+        for limiter in limiters:
+            limiter.move_window(time.time())
+            limiter.remaining = 0
 
         heartbeat_task = object()
         poll_events_task = object()
@@ -1126,6 +1146,7 @@ class TestGatewayShardImplAsync:
         heartbeat.assert_called_once_with(0.01)
 
         ws.receive_json.assert_awaited_once_with()
+        assert all(limiter.remaining == limiter.limit for limiter in limiters)
         send_json.assert_called_once_with(
             {"op": 6, "d": {"token": "sometoken", "seq": 1234, "session_id": "some session id"}}
         )
