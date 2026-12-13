@@ -958,25 +958,20 @@ class TestGatewayShardImplAsync:
         client._resume_gateway_url = None
         client._token = "sometoken"
         client._logger = mock.Mock()
-        client._handshake_event = mock.Mock()
+        client._handshake_event = asyncio.Event()
+        client._handshake_event.set()
         client._seq = None
         client._large_threshold = "your mom"
         client._intents = 9
         client._capabilities = 32768
 
-        heartbeat_task = object()
-        poll_events_task = object()
-        shielded_heartbeat_task = object()
-        shielded_poll_events_task = object()
+        heartbeat_task = asyncio.get_running_loop().create_future()
+        poll_events_task = asyncio.get_running_loop().create_future()
 
         stack = contextlib.ExitStack()
         create_task = stack.enter_context(
             mock.patch.object(asyncio, "create_task", side_effect=[heartbeat_task, poll_events_task])
         )
-        shield = stack.enter_context(
-            mock.patch.object(asyncio, "shield", side_effect=[shielded_heartbeat_task, shielded_poll_events_task])
-        )
-        first_completed = stack.enter_context(mock.patch.object(aio, "first_completed"))
         log_filterer = stack.enter_context(mock.patch.object(shard, "_log_filterer"))
         serialize_and_store_presence_payload = stack.enter_context(
             mock.patch.object(shard.GatewayShardImpl, "_serialize_and_store_presence_payload")
@@ -1038,11 +1033,8 @@ class TestGatewayShardImplAsync:
             }
         )
 
-        assert shield.call_count == 2
-        shield.assert_has_calls([mock.call(heartbeat_task), mock.call(poll_events_task)])
-        first_completed.assert_called_once_with(
-            client._handshake_event.wait.return_value, shielded_heartbeat_task, shielded_poll_events_task
-        )
+        assert not heartbeat_task.done()
+        assert not poll_events_task.done()
 
     async def test__connect_when_reconnecting(self, client, http_settings, proxy_settings):
         ws = mock.AsyncMock()
@@ -1053,23 +1045,18 @@ class TestGatewayShardImplAsync:
         client._resume_gateway_url = "wss://notsomewhere.com?somewhere=true"
         client._token = "sometoken"
         client._logger = mock.Mock()
-        client._handshake_event = mock.Mock()
+        client._handshake_event = asyncio.Event()
+        client._handshake_event.set()
         client._seq = 1234
         client._session_id = "some session id"
 
-        heartbeat_task = object()
-        poll_events_task = object()
-        shielded_heartbeat_task = object()
-        shielded_poll_events_task = object()
+        heartbeat_task = asyncio.get_running_loop().create_future()
+        poll_events_task = asyncio.get_running_loop().create_future()
 
         stack = contextlib.ExitStack()
         create_task = stack.enter_context(
             mock.patch.object(asyncio, "create_task", side_effect=[heartbeat_task, poll_events_task])
         )
-        shield = stack.enter_context(
-            mock.patch.object(asyncio, "shield", side_effect=[shielded_heartbeat_task, shielded_poll_events_task])
-        )
-        first_completed = stack.enter_context(mock.patch.object(aio, "first_completed"))
         log_filterer = stack.enter_context(mock.patch.object(shard, "_log_filterer"))
         send_json = stack.enter_context(mock.patch.object(shard.GatewayShardImpl, "_send_json"))
         heartbeat = stack.enter_context(mock.patch.object(shard.GatewayShardImpl, "_heartbeat", new=mock.Mock()))
@@ -1108,11 +1095,93 @@ class TestGatewayShardImplAsync:
             {"op": 6, "d": {"token": "sometoken", "seq": 1234, "session_id": "some session id"}}
         )
 
-        assert shield.call_count == 2
-        shield.assert_has_calls([mock.call(heartbeat_task), mock.call(poll_events_task)])
-        first_completed.assert_called_once_with(
-            client._handshake_event.wait.return_value, shielded_heartbeat_task, shielded_poll_events_task
+        assert not heartbeat_task.done()
+        assert not poll_events_task.done()
+
+    @hikari_test_helpers.timeout()
+    async def test__connect_preserves_gateway_close_when_heartbeat_also_fails(self, client):
+        client._handshake_event = asyncio.Event()
+        ws = mock.AsyncMock()
+        ws.receive.side_effect = [
+            StubResponse(type=aiohttp.WSMsgType.TEXT, data=b'{"op":10,"d":{"heartbeat_interval":10000}}'),
+            StubResponse(type=aiohttp.WSMsgType.CLOSE, data=4004, extra="Authentication failed"),
+        ]
+
+        async def send_bytes(payload):
+            if client._loads(payload)["op"] == 1:
+                # The server's close frame arrives just before the heartbeat write fails.
+                await asyncio.sleep(0)
+                raise ConnectionResetError
+
+        ws.send_bytes.side_effect = send_bytes
+        transport = shard._GatewayBasicTransport(
+            ws=ws,
+            exit_stack=mock.AsyncMock(),
+            logger=client._logger,
+            log_filterer=mock.Mock(),
+            loads=client._loads,
+            dumps=client._dumps,
         )
+
+        with mock.patch.object(shard._GatewayTransport, "connect", return_value=transport):
+            with pytest.raises(errors.GatewayServerClosedConnectionError) as exc:
+                await client._connect()
+
+        assert ws.send_bytes.await_count == 2
+        assert exc.value.code == 4004
+        assert not exc.value.can_reconnect
+
+    @pytest.mark.parametrize("failure", ["receive", "send", "heartbeat", "shutdown"])
+    @hikari_test_helpers.timeout()
+    async def test__keep_alive_cleans_up_failed_handshake(self, client, failure):
+        client._handshake_event = asyncio.Event()
+        client._event_manager.dispatch.return_value = aio.completed_future()
+        client._seq = 42
+        client._session_id = "session"
+        heartbeat = asyncio.get_running_loop().create_future()
+        reader = asyncio.get_running_loop().create_future()
+        reading = asyncio.Event()
+        ws = mock.AsyncMock()
+
+        async def receive_json():
+            if ws.receive_json.await_count == 1:
+                return {"op": 10, "d": {"heartbeat_interval": 10000}}
+            if failure == "receive":
+                raise ConnectionResetError
+            if failure == "send" and ws.receive_json.await_count == 2:
+                return {"op": 0, "t": "RESUMED", "s": 43, "d": {}}
+
+            reading.set()
+            await reader
+
+        async def send_json(payload):
+            if payload["op"] == 1:
+                if failure == "heartbeat":
+                    raise ConnectionResetError
+                await heartbeat
+            elif failure == "send":
+                await client._handshake_event.wait()
+                raise ConnectionResetError
+
+        ws.receive_json.side_effect = receive_json
+        ws.send_json.side_effect = send_json
+        with (
+            mock.patch.object(shard, "_BACKOFF_WINDOW", 0),
+            mock.patch.object(shard._GatewayTransport, "connect", side_effect=[ws, asyncio.CancelledError]),
+        ):
+            if failure == "shutdown":
+                client._keep_alive_task = asyncio.create_task(client._keep_alive())
+                await reading.wait()
+                await client.close()
+            else:
+                await client._keep_alive()
+
+        client._event_manager.dispatch.assert_not_called()
+        ws.send_close.assert_awaited_once()
+        if failure != "heartbeat":
+            assert heartbeat.cancelled()
+        if failure != "receive":
+            assert reader.cancelled()
 
     async def test__connect_when_op_received_is_not_HELLO(self, client):
         ws = mock.AsyncMock()

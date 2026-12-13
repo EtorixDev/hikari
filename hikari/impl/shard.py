@@ -990,7 +990,34 @@ class GatewayShardImpl(shard.GatewayShard):
         self._total_rate_limit.close()
         self._non_priority_rate_limit.close()
 
-        # Perform handshake
+        lifetime_tasks = (heartbeat_task, poll_events_task)
+        handshake_complete = False
+        try:
+            await self._send_handshake()
+
+            # Wait for an early exit without cancelling the lifetime tasks when the handshake succeeds.
+            await aio.first_completed(
+                self._handshake_event.wait(), asyncio.wait(lifetime_tasks, return_when=asyncio.FIRST_COMPLETED)
+            )
+            handshake_complete = self._handshake_event.is_set()
+            if handshake_complete:
+                return lifetime_tasks
+
+            # A server close code takes precedence over a concurrent heartbeat failure.
+            for task in (poll_events_task, heartbeat_task):
+                if task.done():
+                    task.result()
+
+            return ()
+
+        finally:
+            if not handshake_complete:
+                for task in lifetime_tasks:
+                    task.cancel()
+
+                await asyncio.gather(*lifetime_tasks, return_exceptions=True)
+
+    async def _send_handshake(self) -> None:
         if self._seq is None:
             self._logger.info("identifying with new session")
             await self._send_json(
@@ -1018,21 +1045,16 @@ class GatewayShardImpl(shard.GatewayShard):
                 {_OP: _RESUME, _D: {"token": self._token, "seq": self._seq, "session_id": self._session_id}}
             )
 
-        lifetime_tasks = (heartbeat_task, poll_events_task)
-
-        await aio.first_completed(self._handshake_event.wait(), *(asyncio.shield(t) for t in lifetime_tasks))
-
-        return lifetime_tasks
-
     # We rather keep everything we can here inline.
     async def _keep_alive(self) -> None:  # noqa: PLR0912, PLR0915
         assert self._handshake_event is not None
 
-        lifetime_tasks: tuple[asyncio.Task[None], ...] = ()
         last_started_at = -float("inf")
         backoff = rate_limits.ExponentialBackOff(base=_BACKOFF_BASE, maximum=_BACKOFF_CAP)
 
         while True:
+            lifetime_tasks: tuple[asyncio.Task[None], ...] = ()
+            connected = False
             self._handshake_event.clear()
 
             if time.time() - last_started_at < _BACKOFF_WINDOW:
@@ -1044,12 +1066,14 @@ class GatewayShardImpl(shard.GatewayShard):
                 last_started_at = time.time()
                 lifetime_tasks = await self._connect()
 
-                if not self._handshake_event.is_set():
+                if not lifetime_tasks:
                     continue
 
-                await self._event_manager.dispatch(
+                listeners = self._event_manager.dispatch(
                     self._event_factory.deserialize_connected_event(self), return_tasks=True
                 )
+                connected = True
+                await listeners
                 await aio.first_completed(*lifetime_tasks)
 
                 # Since nothing went wrong, we can reset the backoff and try again
@@ -1117,8 +1141,7 @@ class GatewayShardImpl(shard.GatewayShard):
                     else:
                         await ws.send_close(code=_RESUME_CLOSE_CODE, message=b"shard disconnecting temporarily")
 
-                    if self._handshake_event.is_set():
-                        # We dispatched the connected event, so we can dispatch the disconnected one too
+                    if connected:
                         await self._event_manager.dispatch(
                             self._event_factory.deserialize_disconnected_event(self), return_tasks=True
                         )
