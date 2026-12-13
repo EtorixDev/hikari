@@ -33,6 +33,7 @@ from hikari import invites
 from hikari import scheduled_events
 from hikari import messages
 from hikari import polls
+from hikari import presences
 from hikari import snowflakes
 from hikari import stickers
 from hikari import undefined
@@ -2349,6 +2350,26 @@ class TestCacheImpl:
 
     @pytest.mark.skip(reason="TODO")
     def test_set_presence(self, cache_impl): ...
+
+    def test_set_presence_releases_previous_activity_emojis(self, cache_impl):
+        emoji = emojis.CustomEmoji(id=snowflakes.Snowflake(123), name="test", is_animated=False)
+        activity = mock.Mock(presences.RichActivity, emoji=emoji, buttons=[])
+        presence = mock.Mock(
+            presences.MemberPresence,
+            guild_id=snowflakes.Snowflake(456),
+            user_id=snowflakes.Snowflake(789),
+            activities=[activity],
+        )
+
+        cache_impl.set_presence(presence)
+        cache_impl.set_presence(presence)
+
+        assert cache_impl._unknown_custom_emoji_entries[emoji.id].ref_count == 1
+
+        presence.activities = []
+        cache_impl.set_presence(presence)
+
+        assert emoji.id not in cache_impl._unknown_custom_emoji_entries
 
     @pytest.mark.skip(reason="TODO")
     def test_update_presence(self, cache_impl): ...
