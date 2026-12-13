@@ -1134,8 +1134,71 @@ class TestGatewayShardImplAsync:
             code=1002, message=b"Expected HELLO op"
         )
 
-    @pytest.mark.skip("TODO")
-    async def test__keep_alive(self, client): ...
+    @pytest.mark.parametrize("shutdown", [False, True])
+    @hikari_test_helpers.timeout()
+    async def test__keep_alive_dispatches_disconnect_while_closing(self, client, shutdown):
+        client._handshake_event = mock.Mock()
+        client._ws = ws = mock.AsyncMock()
+        client._event_manager.dispatch.return_value = aio.completed_future()
+        connect = mock.AsyncMock(side_effect=[(aio.completed_future(),), asyncio.CancelledError])
+        closing = asyncio.Event()
+        finish_close = asyncio.Event()
+        closed = asyncio.Event()
+
+        async def send_close(**kwargs):
+            closing.set()
+            await finish_close.wait()
+            connect.assert_awaited_once()
+            closed.set()
+
+        ws.send_close.side_effect = send_close
+        with mock.patch.object(shard, "_BACKOFF_WINDOW", 0):
+            with mock.patch.object(shard.GatewayShardImpl, "_connect", connect):
+                client._keep_alive_task = task = asyncio.create_task(client._keep_alive())
+                await closing.wait()
+                assert not client.is_connected
+                client._event_manager.dispatch.assert_called_with(
+                    client._event_factory.deserialize_disconnected_event.return_value, return_tasks=True
+                )
+                finish_close.set()
+                if shutdown:
+                    await client.close()
+                else:
+                    await client.join()
+
+        assert closed.is_set()
+        assert task.cancelled() is shutdown
+        assert connect.await_count == (1 if shutdown else 2)
+        ws.send_close.assert_awaited_once_with(code=3000, message=b"shard disconnecting temporarily")
+
+    @hikari_test_helpers.timeout()
+    async def test__keep_alive_cancels_disconnect_listeners_when_close_fails(self, client):
+        client._handshake_event = mock.Mock()
+        client._ws = ws = mock.AsyncMock()
+        ws.send_close.side_effect = OSError("close failed")
+        disconnected = asyncio.get_running_loop().create_future()
+        client._event_manager.dispatch.side_effect = [aio.completed_future(), disconnected]
+
+        lifetime_task = asyncio.get_running_loop().create_future()
+        lifetime_task.cancel()
+        with mock.patch.object(shard.GatewayShardImpl, "_connect", return_value=(lifetime_task,)):
+            client._keep_alive_task = asyncio.create_task(client._keep_alive())
+            with pytest.raises(OSError, match="close failed"):
+                await client.join()
+
+        assert disconnected.cancelled()
+        ws.send_close.assert_awaited_once_with(code=1001, message=b"shard disconnecting permanently")
+
+    async def test__keep_alive_closes_transport_when_disconnect_dispatch_fails(self, client):
+        client._handshake_event = mock.Mock()
+        client._ws = ws = mock.AsyncMock()
+        client._event_manager.dispatch.side_effect = [aio.completed_future(), RuntimeError("dispatch failed")]
+
+        with mock.patch.object(shard.GatewayShardImpl, "_connect", return_value=(aio.completed_future(),)):
+            with pytest.raises(RuntimeError, match="dispatch failed"):
+                await client._keep_alive()
+
+        ws.send_close.assert_awaited_once_with(code=3000, message=b"shard disconnecting temporarily")
 
     async def test__send_heartbeat(self, client):
         client._last_heartbeat_sent = 0

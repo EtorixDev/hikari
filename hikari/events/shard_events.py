@@ -117,7 +117,10 @@ class ShardConnectedEvent(ShardStateEvent):
 @attrs_extensions.with_copy
 @attrs.define(kw_only=True, weakref_slot=False)
 class ShardDisconnectedEvent(ShardStateEvent):
-    """Event fired when a shard disconnects."""
+    """Event fired when a shard disconnects.
+
+    The shard is no longer connected, but its websocket may still be closing.
+    """
 
     app: traits.RESTAware = attrs.field(metadata={attrs_extensions.SKIP_DEEP_COPY: True})
     # <<inherited docstring from Event>>.

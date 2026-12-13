@@ -1111,17 +1111,25 @@ class GatewayShardImpl(shard.GatewayShard):
                     self._ws = None
 
                     if self._is_closing:
-                        await ws.send_close(
-                            code=errors.ShardCloseCode.GOING_AWAY, message=b"shard disconnecting permanently"
-                        )
+                        code, message = errors.ShardCloseCode.GOING_AWAY, b"shard disconnecting permanently"
                     else:
-                        await ws.send_close(code=_RESUME_CLOSE_CODE, message=b"shard disconnecting temporarily")
+                        code, message = _RESUME_CLOSE_CODE, b"shard disconnecting temporarily"
 
-                    if self._handshake_event.is_set():
-                        # We dispatched the connected event, so we can dispatch the disconnected one too
-                        await self._event_manager.dispatch(
-                            self._event_factory.deserialize_disconnected_event(self), return_tasks=True
-                        )
+                    # Notify listeners as soon as the shard disconnects, without delaying transport cleanup.
+                    close_task = asyncio.create_task(
+                        ws.send_close(code=code, message=message), name=f"close transport (shard {self._shard_id})"
+                    )
+                    try:
+                        if self._handshake_event.is_set():
+                            listeners = self._event_manager.dispatch(
+                                self._event_factory.deserialize_disconnected_event(self), return_tasks=True
+                            )
+                            await aio.all_of(listeners, asyncio.shield(close_task))
+                        else:
+                            await asyncio.shield(close_task)
+                    finally:
+                        # Finish closing even if dispatch fails or the shard is stopped during a reconnect.
+                        await close_task
 
     def _serialize_and_store_presence_payload(
         self,
