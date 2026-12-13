@@ -117,8 +117,8 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         self._cache = cache
         self._auto_chunk_members = auto_chunk_members
         self._entity_factory = entity_factory
-        self._guild_member_request_tasks: set[asyncio.Task[None]] = set()
-        self._pending_member_requests: dict[int, dict[snowflakes.Snowflake, str]] = {}
+        self._guild_member_request_tasks: dict[int, dict[snowflakes.Snowflake, asyncio.Task[None]]] = {}
+        self._pending_member_requests: dict[int, dict[snowflakes.Snowflake, str | None]] = {}
 
         components = cache.settings.components if cache else config.CacheComponents.NONE
         super().__init__(event_factory=event_factory, intents=intents, cache_components=components)
@@ -126,34 +126,52 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
     def _cache_enabled_for(self, components: config.CacheComponents, /) -> bool:
         return self._cache is not None and (self._cache.settings.components & components) == components
 
+    def _needs_member_chunks(self) -> bool:
+        return (
+            self._cache is not None
+            and self._cache_enabled_for(config.CacheComponents.MEMBERS)
+            and not self._cache.settings.only_my_member
+        ) or self._enabled_for_event(shard_events.MemberChunkEvent)
+
     def _schedule_member_request(
-        self, shard: gateway_shard.GatewayShard, guild_id: snowflakes.Snowflake, nonce: str
+        self, shard: gateway_shard.GatewayShard, guild_id: snowflakes.Snowflake, nonce: str | None
     ) -> None:
+        if nonce is None:
+            nonce = f"{shard.id}.{_fixed_size_nonce()}"
+
         include_presences = bool(self._intents & intents_.Intents.GUILD_PRESENCES)
         task = asyncio.create_task(
             _request_guild_members(shard, guild_id, include_presences=include_presences, nonce=nonce),
             name=f"{shard.id}:{guild_id} guild create members request",
         )
-        self._guild_member_request_tasks.add(task)
-        task.add_done_callback(self._guild_member_request_tasks.discard)
+        tasks = self._guild_member_request_tasks.setdefault(shard.id, {})
+        tasks[guild_id] = task
+
+        def remove_request(done: asyncio.Task[None]) -> None:
+            if tasks.get(guild_id) is done:
+                del tasks[guild_id]
+
+        task.add_done_callback(remove_request)
 
     @typing_extensions.override
     def consume_raw_event(
         self, event_name: str, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
     ) -> None:
         # Replay can outlast the listener that requested chunks, so handle pending work before filtering.
-        if self._pending_member_requests and (pending := self._pending_member_requests.get(shard.id)):
-            name = event_name.lower()
-            if name == "resumed":
-                del self._pending_member_requests[shard.id]
-                for guild_id, nonce in pending.items():
+        name = event_name.lower()
+        if name == "resumed":
+            for guild_id, nonce in self._pending_member_requests.pop(shard.id, {}).items():
+                if nonce is not None or self._needs_member_chunks():
                     self._schedule_member_request(shard, guild_id, nonce)
-            elif name == "ready":
-                del self._pending_member_requests[shard.id]
-            elif name in ("guild_create", "guild_delete"):
-                pending.pop(snowflakes.Snowflake(payload["id"]), None)
-                if not pending:
-                    del self._pending_member_requests[shard.id]
+        elif name == "ready":
+            self._pending_member_requests.pop(shard.id, None)
+            for task in self._guild_member_request_tasks.pop(shard.id, {}).values():
+                task.cancel()
+        elif name in ("guild_create", "guild_delete"):
+            guild_id = snowflakes.Snowflake(payload["id"])
+            self._pending_member_requests.get(shard.id, {}).pop(guild_id, None)
+            if task := self._guild_member_request_tasks.get(shard.id, {}).pop(guild_id, None):
+                task.cancel()
 
         super().consume_raw_event(event_name, shard, payload)
 
@@ -438,25 +456,16 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
             self._auto_chunk_members
             and self._intents & intents_.Intents.GUILD_MEMBERS
             and (payload.get("large") or not presences_declared)
-            and (
-                (
-                    self._cache
-                    and self._cache_enabled_for(config.CacheComponents.MEMBERS)
-                    and not self._cache.settings.only_my_member
-                )
-                # This call is a bit expensive, so best to do it last
-                or self._enabled_for_event(shard_events.MemberChunkEvent)
-            )
+            and self._needs_member_chunks()
         ):
-            nonce = f"{shard.id}.{_fixed_size_nonce()}"
-
+            nonce = None
             if event:
-                event.chunk_nonce = nonce
+                nonce = event.chunk_nonce = f"{shard.id}.{_fixed_size_nonce()}"
 
             if shard.is_connected:
                 self._schedule_member_request(shard, guild_id, nonce)
             else:
-                # Replayed guilds arrive before RESUMED permits outbound requests.
+                # Keep any nonce announced to listeners even if they unsubscribe before RESUMED.
                 self._pending_member_requests.setdefault(shard.id, {})[guild_id] = nonce
 
         if event:
