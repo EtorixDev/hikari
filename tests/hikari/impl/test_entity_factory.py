@@ -882,6 +882,16 @@ class TestGatewayGuildDefinition:
             )
         }
 
+    def test_empty_voice_states_do_not_load_members(self, entity_factory_impl, member_payload):
+        guild = entity_factory_impl.deserialize_gateway_guild(
+            {"id": "123", "voice_states": [], "members": [member_payload]}, user_id=456
+        )
+
+        with mock.patch.object(entity_factory.EntityFactoryImpl, "deserialize_member") as deserialize_member:
+            assert guild.voice_states() == {}
+
+        deserialize_member.assert_not_called()
+
     def test_voice_states_returns_cached_values(self, entity_factory_impl):
         mock_voice_state = object()
         entity_factory_impl.deserialize_voice_state = mock.Mock()
@@ -5845,6 +5855,11 @@ class TestEntityFactoryImpl:
         assert guild_definition.stickers() == {
             749046696482439188: entity_factory_impl.deserialize_guild_sticker(guild_sticker_payload)
         }
+
+    def test_stickers_when_omitted(self, entity_factory_impl):
+        guild = entity_factory_impl.deserialize_gateway_guild({"id": "123"}, user_id=456)
+
+        assert guild.stickers() == {}
 
     def test_stickers_returns_cached_values(self, entity_factory_impl):
         with mock.patch.object(

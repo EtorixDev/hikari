@@ -347,7 +347,7 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
         if self._stickers is undefined.UNDEFINED:
             self._stickers = {
                 snowflakes.Snowflake(s["id"]): self._entity_factory.deserialize_guild_sticker(s)
-                for s in self._payload["stickers"]
+                for s in self._payload.get("stickers", ())
             }
 
         return self._stickers
@@ -466,15 +466,15 @@ class _GatewayGuildDefinition(entity_factory.GatewayGuildDefinition):
                 msg = "'voice_states' not in payload"
                 raise LookupError(msg)
 
-            members = self.members()
-            self._voice_states = {}
-
+            voice_states: dict[snowflakes.Snowflake, voice_models.VoiceState] = {}
             for voice_state_payload in self._payload["voice_states"]:
-                member = members[snowflakes.Snowflake(voice_state_payload["user_id"])]
+                member = self.members()[snowflakes.Snowflake(voice_state_payload["user_id"])]
                 voice_state = self._entity_factory.deserialize_voice_state(
                     voice_state_payload, guild_id=self.id, member=member
                 )
-                self._voice_states[voice_state.user_id] = voice_state
+                voice_states[voice_state.user_id] = voice_state
+
+            self._voice_states = voice_states
 
         return self._voice_states
 
