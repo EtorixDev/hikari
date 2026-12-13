@@ -1005,7 +1005,8 @@ class GatewayBot(traits.GatewayBotAware):
 
         start_time = time.time()
         self._closed_event = asyncio.Event()
-        self._closing_event = asyncio.Event()
+        closing_event = asyncio.Event()
+        self._closing_event = closing_event
 
         if check_for_updates:
             asyncio.create_task(  # noqa: RUF006 - We want this to be a dangling asyncio task
@@ -1056,10 +1057,10 @@ class GatewayBot(traits.GatewayBotAware):
                 try:
                     async with asyncio.timeout(startup_window_delay):
                         await aio.first_completed(
-                            self._closing_event.wait(), *(shard.join() for shard in self._shards.values())
+                            closing_event.wait(), *(shard.join() for shard in self._shards.values())
                         )
 
-                    if self._closing_event.is_set():
+                    if closing_event.is_set():
                         return
 
                     _LOGGER.critical("one or more shards closed while starting; shutting down")
@@ -1085,7 +1086,10 @@ class GatewayBot(traits.GatewayBotAware):
                 )
             )
 
-            await aio.first_completed(self._closing_event.wait(), gather)
+            await aio.first_completed(closing_event.wait(), gather)
+
+            if closing_event.is_set():
+                return
 
         await self._event_manager.dispatch(self._event_factory.deserialize_started_event(), return_tasks=True)
 
@@ -1371,6 +1375,7 @@ class GatewayBot(traits.GatewayBotAware):
         shard_count: int,
         url: str,
     ) -> None:
+        closing_event = self._closing_event
         new_shard = shard_impl.GatewayShardImpl(
             http_settings=self._http_settings,
             proxy_settings=self._proxy_settings,
@@ -1404,6 +1409,11 @@ class GatewayBot(traits.GatewayBotAware):
         if not new_shard.is_alive:
             msg = f"shard {shard_id} shut down immediately when starting"
             raise RuntimeError(msg)
+
+        # Shutdown may have already collected the registered shards while this one was starting.
+        if closing_event is None or closing_event.is_set():
+            await new_shard.close()
+            return
 
         _LOGGER.debug("shard %s started successfully in %.1fms", shard_id, (end - start) * 1_000)
         self._shards[shard_id] = new_shard

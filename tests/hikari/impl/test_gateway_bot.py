@@ -711,6 +711,7 @@ class TestGatewayBot:
         create_task = stack.enter_context(mock.patch.object(asyncio, "create_task"))
         gather = stack.enter_context(mock.patch.object(asyncio, "gather"))
         event = stack.enter_context(mock.patch.object(asyncio, "Event"))
+        event.return_value.is_set.return_value = False
         first_completed = stack.enter_context(
             mock.patch.object(aio, "first_completed", side_effect=[None, TimeoutError, None])
         )
@@ -782,6 +783,36 @@ class TestGatewayBot:
             ]
         )
         timeout.assert_called_once_with(10)
+
+    @pytest.mark.asyncio
+    @hikari_test_helpers.timeout()
+    async def test_close_during_shard_handshake(self, bot, rest, voice, event_manager, event_factory):
+        limit = mock.Mock(remaining=1, max_concurrency=1)
+        info = mock.Mock(url="wss://example.com", shard_count=1, session_start_limit=limit)
+        rest.fetch_gateway_bot_info = mock.AsyncMock(return_value=info)
+        rest.close = voice.close = mock.AsyncMock()
+        event_manager.dispatch = mock.AsyncMock()
+        ws = mock.AsyncMock()
+        reading = asyncio.Event()
+        ready = asyncio.get_running_loop().create_future()
+
+        async def receive_json():
+            if ws.receive_json.await_count == 1:
+                return {"op": 10, "d": {"heartbeat_interval": 10000}}
+
+            reading.set()
+            return await ready
+
+        ws.receive_json.side_effect = receive_json
+        with mock.patch.object(shard_impl._GatewayTransport, "connect", return_value=ws):
+            starting = asyncio.create_task(bot.start(check_for_updates=False))
+            await reading.wait()
+            await bot.close()
+            await starting
+
+        assert ready.cancelled()
+        ws.send_close.assert_awaited_once()
+        event_factory.deserialize_started_event.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_start_when_request_close_mid_startup(self, bot, rest, voice, event_manager, event_factory):
@@ -987,12 +1018,15 @@ class TestGatewayBot:
             fields=[shard_api.ChannelInfoField.STATUS, shard_api.ChannelInfoField.VOICE_START_TIME],
         )
 
+    @pytest.mark.parametrize("closing", [False, True])
     @pytest.mark.asyncio
-    async def test_start_one_shard(self, bot):
+    async def test_start_one_shard(self, bot, closing):
         activity = object()
         status = object()
         bot._shards = {}
-        shard_obj = mock.Mock(is_alive=True, start=mock.AsyncMock())
+        bot._closing_event = asyncio.Event()
+        start = mock.AsyncMock(side_effect=bot._closing_event.set if closing else None)
+        shard_obj = mock.Mock(is_alive=True, start=start, close=mock.AsyncMock())
 
         with mock.patch.object(shard_impl, "GatewayShardImpl", new=mock.Mock(return_value=shard_obj)) as shard:
             await bot._start_one_shard(
@@ -1026,7 +1060,12 @@ class TestGatewayBot:
             url="https://some.website",
         )
         shard_obj.start.assert_awaited_once_with()
-        assert bot._shards == {1: shard_obj}
+        if closing:
+            shard_obj.close.assert_awaited_once_with()
+            assert bot._shards == {}
+        else:
+            shard_obj.close.assert_not_called()
+            assert bot._shards == {1: shard_obj}
 
     @pytest.mark.asyncio
     async def test_start_one_shard_when_not_alive(self, bot):

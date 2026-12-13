@@ -769,7 +769,13 @@ class GatewayShardImpl(shard.GatewayShard):
         self._handshake_event = asyncio.Event()
         keep_alive_task = asyncio.create_task(self._keep_alive(), name=f"keep alive (shard {self._shard_id})")
 
-        await aio.first_completed(self._handshake_event.wait(), asyncio.shield(keep_alive_task))
+        try:
+            await aio.first_completed(self._handshake_event.wait(), asyncio.shield(keep_alive_task))
+        except asyncio.CancelledError:
+            # The shard is not registered with the bot until start returns.
+            keep_alive_task.cancel()
+            await asyncio.gather(keep_alive_task, return_exceptions=True)
+            raise
 
         if not self._handshake_event.is_set():
             # This might throw an error, or it might not, depending on what we do with it.
