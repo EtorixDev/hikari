@@ -693,13 +693,19 @@ class GatewayShardImpl(shard.GatewayShard):
         await asyncio.shield(self._keep_alive_task)
 
     async def _send_json(self, data: data_binding.JSONObject, *, priority: bool = False) -> None:
-        if not priority:
-            await self._non_priority_rate_limit.acquire()
+        ws = self._ws
+        if ws is None:
+            msg = f"shard {self._shard_id} is not connected so it cannot be interacted with"
+            raise errors.ComponentStateConflictError(msg)
 
-        await self._total_rate_limit.acquire()
+        limiters = (self._total_rate_limit,) if priority else (self._non_priority_rate_limit, self._total_rate_limit)
+        for limiter in limiters:
+            await limiter.acquire()
+            if ws is not self._ws:
+                msg = f"shard {self._shard_id} disconnected while waiting to send a payload"
+                raise errors.ComponentStateConflictError(msg)
 
-        assert self._ws is not None
-        await self._ws.send_json(data)
+        await ws.send_json(data)
 
     def _check_if_connected(self) -> None:
         if not self.is_connected:

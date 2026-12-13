@@ -738,6 +738,28 @@ class TestGatewayShardImplAsync:
         client._total_rate_limit.acquire.assert_awaited_once_with()
         client._ws.send_json.assert_awaited_once_with(data)
 
+    @pytest.mark.parametrize("replace", [False, True])
+    @pytest.mark.parametrize("limiter", ["_non_priority_rate_limit", "_total_rate_limit"])
+    async def test__send_json_when_connection_changes_while_rate_limited(self, client, replace, limiter):
+        replacement = mock.AsyncMock() if replace else None
+
+        async def change_connection():
+            client._ws = replacement
+
+        ws = client._ws = mock.AsyncMock()
+        client._non_priority_rate_limit = mock.AsyncMock()
+        client._total_rate_limit = mock.AsyncMock()
+        getattr(client, limiter).acquire.side_effect = change_connection
+
+        with pytest.raises(errors.ComponentStateConflictError):
+            await client._send_json({})
+
+        ws.send_json.assert_not_awaited()
+        if limiter == "_non_priority_rate_limit":
+            client._total_rate_limit.acquire.assert_not_awaited()
+        if replacement is not None:
+            replacement.send_json.assert_not_awaited()
+
     async def test__send_json_when_priority(self, client):
         client._total_rate_limit = mock.AsyncMock()
         client._non_priority_rate_limit = mock.AsyncMock()
