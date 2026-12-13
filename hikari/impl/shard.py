@@ -678,8 +678,10 @@ class GatewayShardImpl(shard.GatewayShard):
 
     @typing_extensions.override
     def get_user_id(self) -> snowflakes.Snowflake:
-        self._check_if_connected()
-        assert self._user_id is not None, "user_id was not known, this is probably a bug"
+        if self._ws is None or self._session_id is None or self._user_id is None:
+            msg = f"shard {self._shard_id} has no active gateway session"
+            raise errors.ComponentStateConflictError(msg)
+
         return self._user_id
 
     @typing_extensions.override
