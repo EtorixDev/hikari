@@ -1092,6 +1092,7 @@ class TestEventManagerImpl:
         handler(shard, {"guild_id": 789, "user": {"id": 123}})
 
         event_manager_impl._cache.update_member.assert_called_once_with(me)
+        event_manager_impl._cache.update_member_references.assert_called_once_with(other)
         assert event_manager_impl.dispatch.call_count == 2
 
     def test_on_guild_member_add_stateless(self, stateless_event_manager_impl, shard, event_factory):
@@ -1177,6 +1178,7 @@ class TestEventManagerImpl:
         event_manager_impl.on_guild_members_chunk(shard, {})
 
         assert event_manager_impl._cache.set_member.call_args_list == ([mock.call("me")] if 123 in members else [])
+        event_manager_impl._cache.update_member_references.assert_called_once_with("other")
         event_manager_impl._cache.set_presence.assert_called_once_with("presence")
         event_manager_impl.dispatch.assert_called_once_with(event)
 

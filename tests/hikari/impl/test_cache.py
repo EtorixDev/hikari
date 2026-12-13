@@ -2343,6 +2343,21 @@ class TestCacheImpl:
         cache_impl._set_user.assert_called_once_with(mock_user)
         cache_impl._increment_ref_count.assert_not_called()
 
+    def test_update_member_references(self, cache_impl):
+        user = mock.Mock(users.User, id=snowflakes.Snowflake(123))
+        member = mock.Mock(guilds.Member, id=user.id, user=user, guild_id=snowflakes.Snowflake(456), role_ids=[789])
+        cache_impl.update_member_references(member)
+        assert cache_impl.get_user(user.id) is None
+
+        reference = cache_impl._set_member(member)
+        member.role_ids = []
+        member.user.username = "updated"
+        cache_impl.update_member_references(member)
+
+        assert reference.object.role_ids == ()
+        assert cache_impl.get_user(user.id).username == "updated"
+        assert cache_impl.get_member(member.guild_id, user.id) is None
+
     def test_update_member(self, cache_impl):
         mock_old_cached_member = mock.Mock(guilds.Member)
         mock_new_cached_member = mock.Mock(guilds.Member)

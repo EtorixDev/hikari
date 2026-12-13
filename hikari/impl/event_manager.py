@@ -83,12 +83,19 @@ def _cache_members(
     shard: gateway_shard.GatewayShard,
     members: typing.Mapping[snowflakes.Snowflake, guilds.Member],
 ) -> None:
-    if cache.settings.only_my_member:
-        if member := members.get(shard.get_user_id()):
+    own_id = shard.get_user_id() if cache.settings.only_my_member else None
+    for user_id, member in members.items():
+        if own_id is not None and user_id != own_id:
+            cache.update_member_references(member)
+        else:
             cache.set_member(member)
+
+
+def _update_member(cache: cache_.MutableCache, shard: gateway_shard.GatewayShard, member: guilds.Member) -> None:
+    if cache.settings.only_my_member and member.id != shard.get_user_id():
+        cache.update_member_references(member)
     else:
-        for member in members.values():
-            cache.set_member(member)
+        cache.update_member(member)
 
 
 async def _request_guild_members(
@@ -640,8 +647,8 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_guild_member_add_event(shard, payload)
 
         cache = self._cache if self._cache_enabled_for(config.CacheComponents.MEMBERS) else None
-        if cache and (not cache.settings.only_my_member or event.member.id == shard.get_user_id()):
-            cache.update_member(event.member)
+        if cache:
+            _update_member(cache, shard, event.member)
 
         self.dispatch(event)
 
@@ -669,8 +676,8 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
 
         event = self._event_factory.deserialize_guild_member_update_event(shard, payload, old_member=old)
 
-        if cache and (not cache.settings.only_my_member or event.member.id == shard.get_user_id()):
-            cache.update_member(event.member)
+        if cache:
+            _update_member(cache, shard, event.member)
 
         self.dispatch(event)
 
