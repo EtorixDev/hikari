@@ -105,6 +105,19 @@ def _fixed_size_nonce() -> str:
     return base64.b64encode(head + tail).decode("ascii")
 
 
+def _cache_members(
+    cache: cache_.MutableCache,
+    shard: gateway_shard.GatewayShard,
+    members: typing.Mapping[snowflakes.Snowflake, guilds.Member],
+) -> None:
+    if cache.settings.only_my_member:
+        if member := members.get(shard.get_user_id()):
+            cache.set_member(member)
+    else:
+        for member in members.values():
+            cache.set_member(member)
+
+
 async def _request_guild_members(
     shard: gateway_shard.GatewayShard,
     guild: snowflakes.SnowflakeishOr[guilds.PartialGuild],
@@ -438,12 +451,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
             if members:
                 # TODO: do we really want to invalidate these all after an outage.
                 self._cache.clear_members_for_guild(guild_id)
-                if not self._cache.settings.only_my_member:
-                    for member in members.values():
-                        self._cache.set_member(member)
-                else:
-                    my_member = members[shard.get_user_id()]
-                    self._cache.set_member(my_member)
+                _cache_members(self._cache, shard, members)
 
             if presences is not None:
                 self._cache.clear_presences_for_guild(guild_id)
@@ -648,8 +656,9 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         """See https://discord.com/developers/docs/topics/gateway-events#guild-member-add for more info."""
         event = self._event_factory.deserialize_guild_member_add_event(shard, payload)
 
-        if self._cache:
-            self._cache.update_member(event.member)
+        cache = self._cache if self._cache_enabled_for(config.CacheComponents.MEMBERS) else None
+        if cache and (not cache.settings.only_my_member or event.member.id == shard.get_user_id()):
+            cache.update_member(event.member)
 
         self.dispatch(event)
 
@@ -669,15 +678,16 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
     def on_guild_member_update(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
         """See https://discord.com/developers/docs/topics/gateway-events#guild-member-update for more info."""
         old: guilds.Member | None = None
-        if self._cache:
-            old = self._cache.get_member(
+        cache = self._cache if self._cache_enabled_for(config.CacheComponents.MEMBERS) else None
+        if cache:
+            old = cache.get_member(
                 snowflakes.Snowflake(payload["guild_id"]), snowflakes.Snowflake(payload["user"]["id"])
             )
 
         event = self._event_factory.deserialize_guild_member_update_event(shard, payload, old_member=old)
 
-        if self._cache:
-            self._cache.update_member(event.member)
+        if cache and (not cache.settings.only_my_member or event.member.id == shard.get_user_id()):
+            cache.update_member(event.member)
 
         self.dispatch(event)
 
@@ -689,8 +699,8 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         event = self._event_factory.deserialize_guild_member_chunk_event(shard, payload)
 
         if self._cache:
-            for member in event.members.values():
-                self._cache.set_member(member)
+            if self._cache_enabled_for(config.CacheComponents.MEMBERS):
+                _cache_members(self._cache, shard, event.members)
 
             for presence in event.presences.values():
                 self._cache.set_presence(presence)
