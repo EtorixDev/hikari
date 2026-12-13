@@ -35,6 +35,7 @@ from hikari import presences
 from hikari.api import cache as cache_api
 from hikari.api import event_factory as event_factory_
 from hikari.events import guild_events
+from hikari.events import shard_events
 from hikari.impl import cache as cache_impl
 from hikari.impl import config
 from hikari.impl import entity_factory as entity_factory_impl
@@ -258,6 +259,36 @@ class TestEventManagerImpl:
 
         event_factory.deserialize_resumed_event.assert_called_once_with(shard)
         event_manager_impl.dispatch.assert_called_once_with(event_factory.deserialize_resumed_event.return_value)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("discard", [None, "READY", "GUILD_DELETE"])
+    async def test_member_requests_during_replay(self, stateless_event_manager_impl, shard, event_factory, discard):
+        manager = stateless_event_manager_impl
+        listener = mock.AsyncMock()
+        manager.subscribe(shard_events.MemberChunkEvent, listener)
+        manager.subscribe(guild_events.GuildAvailableEvent, mock.AsyncMock())
+        event = event_factory.deserialize_guild_available_event.return_value
+        event.guild.id = 456
+        shard.request_guild_members = mock.AsyncMock()
+        shard.is_connected = False
+
+        manager.consume_raw_event("GUILD_CREATE", shard, {"id": "456", "large": True, "unavailable": False})
+        await asyncio.sleep(0)
+        shard.request_guild_members.assert_not_awaited()
+
+        if discard:
+            manager.unsubscribe(shard_events.MemberChunkEvent, listener)
+            manager.consume_raw_event(discard, shard, {"id": "456"})
+            manager.subscribe(shard_events.MemberChunkEvent, listener)
+
+        shard.is_connected = True
+        manager.consume_raw_event("RESUMED", shard, {})
+        await asyncio.sleep(0)
+
+        if discard:
+            shard.request_guild_members.assert_not_awaited()
+        else:
+            shard.request_guild_members.assert_awaited_once_with(456, include_presences=True, nonce=event.chunk_nonce)
 
     def test_on_application_command_permissions_update(self, event_manager_impl, shard, event_factory):
         payload = {}
