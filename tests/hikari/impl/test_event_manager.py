@@ -1274,6 +1274,14 @@ class TestEventManagerImpl:
         event_factory.deserialize_guild_member_chunk_event.assert_called_once_with(shard, payload)
         event_manager_impl.dispatch.assert_called_once_with(event)
 
+    def test_on_guild_members_chunk_is_enabled_for_the_presence_cache(self, entity_factory, event_factory):
+        settings = config.CacheSettings(components=config.CacheComponents.PRESENCES)
+        manager = event_manager.EventManagerImpl(
+            entity_factory, event_factory, intents.Intents.ALL, cache=mock.Mock(settings=settings)
+        )
+
+        assert manager._consumers["guild_members_chunk"].is_enabled
+
     def test_on_guild_members_chunk_stateless(self, stateless_event_manager_impl, shard, event_factory):
         payload = {}
 
