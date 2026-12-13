@@ -261,8 +261,13 @@ class TestEventManagerImpl:
         event_manager_impl.dispatch.assert_called_once_with(event_factory.deserialize_resumed_event.return_value)
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("discard", [None, "READY", "GUILD_DELETE"])
-    async def test_member_requests_during_replay(self, stateless_event_manager_impl, shard, event_factory, discard):
+    @pytest.mark.parametrize(
+        ("discard", "after_resume"),
+        [(None, False), ("READY", False), ("GUILD_DELETE", False), ("READY", True), ("GUILD_DELETE", True)],
+    )
+    async def test_member_requests_during_replay(
+        self, stateless_event_manager_impl, shard, event_factory, discard, after_resume
+    ):
         manager = stateless_event_manager_impl
         listener = mock.AsyncMock()
         manager.subscribe(shard_events.MemberChunkEvent, listener)
@@ -276,19 +281,36 @@ class TestEventManagerImpl:
         await asyncio.sleep(0)
         shard.request_guild_members.assert_not_awaited()
 
-        if discard:
-            manager.unsubscribe(shard_events.MemberChunkEvent, listener)
+        manager.unsubscribe(shard_events.MemberChunkEvent, listener)
+        if discard and not after_resume:
             manager.consume_raw_event(discard, shard, {"id": "456"})
-            manager.subscribe(shard_events.MemberChunkEvent, listener)
 
         shard.is_connected = True
         manager.consume_raw_event("RESUMED", shard, {})
+        if discard and after_resume:
+            manager.consume_raw_event(discard, shard, {"id": "456"})
         await asyncio.sleep(0)
 
         if discard:
             shard.request_guild_members.assert_not_awaited()
         else:
             shard.request_guild_members.assert_awaited_once_with(456, include_presences=True, nonce=event.chunk_nonce)
+
+    @pytest.mark.asyncio
+    async def test_replay_without_remaining_chunk_listener(self, stateless_event_manager_impl, shard):
+        manager = stateless_event_manager_impl
+        listener = mock.AsyncMock()
+        manager.subscribe(shard_events.MemberChunkEvent, listener)
+        shard.request_guild_members = mock.AsyncMock()
+        shard.is_connected = False
+        manager.consume_raw_event("GUILD_CREATE", shard, {"id": "456", "large": True})
+        manager.unsubscribe(shard_events.MemberChunkEvent, listener)
+
+        shard.is_connected = True
+        manager.consume_raw_event("RESUMED", shard, {})
+        await asyncio.sleep(0)
+
+        shard.request_guild_members.assert_not_awaited()
 
     def test_on_application_command_permissions_update(self, event_manager_impl, shard, event_factory):
         payload = {}
