@@ -245,6 +245,9 @@ class GuildRecord:
     This will be [`None`][] if no members are cached for this guild.
     """
 
+    message_ids: typing.MutableSet[snowflakes.Snowflake] | None = attrs.field(default=None)
+    """IDs of cached messages in the guild, including referenced messages."""
+
     presences: collections.ExtendedMutableMapping[snowflakes.Snowflake, MemberPresenceData] | None = attrs.field(
         default=None
     )
@@ -283,6 +286,7 @@ class GuildRecord:
                 self.guild,
                 self.invites,
                 self.members,
+                self.message_ids,
                 self.presences,
                 self.roles,
                 self.stickers,
