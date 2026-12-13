@@ -640,13 +640,23 @@ class TestGatewayShardImpl:
         assert client._is_afk == afk
         assert client._status == status
 
-    def test_get_user_id(self, client):
+    @pytest.mark.parametrize("handshake_complete", [True, False])
+    def test_get_user_id_when_connected_or_resuming(self, client, handshake_complete):
+        client._ws = mock.Mock()
+        client._handshake_event = mock.Mock(is_set=mock.Mock(return_value=handshake_complete))
+        client._session_id = "session"
         client._user_id = 123
 
-        with mock.patch.object(shard.GatewayShardImpl, "_check_if_connected") as check_if_alive:
-            assert client.get_user_id() == 123
+        assert client.get_user_id() == 123
 
-        check_if_alive.assert_called_once_with()
+    @pytest.mark.parametrize(("ws", "session_id"), [(None, "session"), (mock.Mock(), None)])
+    def test_get_user_id_without_a_connected_session(self, client, ws, session_id):
+        client._ws = ws
+        client._session_id = session_id
+        client._user_id = 123
+
+        with pytest.raises(errors.ComponentStateConflictError):
+            client.get_user_id()
 
 
 @pytest.mark.asyncio

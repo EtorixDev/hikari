@@ -128,6 +128,8 @@ class GatewayShard(abc.ABC):
     def get_user_id(self) -> snowflakes.Snowflake:
         """Return the user ID.
 
+        The user ID is available while the gateway replays events during a resume.
+
         Returns
         -------
         hikari.snowflakes.Snowflake
@@ -136,7 +138,7 @@ class GatewayShard(abc.ABC):
         Raises
         ------
         hikari.errors.ComponentStateConflictError
-            When the shard is not connected so it cannot be interacted with.
+            When the shard has no open connection or has no known session.
         """
 
     @abc.abstractmethod

@@ -54,6 +54,7 @@ from hikari.events import user_events
 from hikari.events import voice_events
 from hikari.impl import event_manager_base
 from hikari.internal import time
+from hikari.internal import typing_extensions
 from hikari.internal import ux
 
 if typing.TYPE_CHECKING:
@@ -100,6 +101,7 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         "_cache",
         "_entity_factory",
         "_guild_member_request_tasks",
+        "_pending_member_requests",
     )
 
     def __init__(
@@ -116,12 +118,44 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
         self._auto_chunk_members = auto_chunk_members
         self._entity_factory = entity_factory
         self._guild_member_request_tasks: set[asyncio.Task[None]] = set()
+        self._pending_member_requests: dict[int, dict[snowflakes.Snowflake, str]] = {}
 
         components = cache.settings.components if cache else config.CacheComponents.NONE
         super().__init__(event_factory=event_factory, intents=intents, cache_components=components)
 
     def _cache_enabled_for(self, components: config.CacheComponents, /) -> bool:
         return self._cache is not None and (self._cache.settings.components & components) == components
+
+    def _schedule_member_request(
+        self, shard: gateway_shard.GatewayShard, guild_id: snowflakes.Snowflake, nonce: str
+    ) -> None:
+        include_presences = bool(self._intents & intents_.Intents.GUILD_PRESENCES)
+        task = asyncio.create_task(
+            _request_guild_members(shard, guild_id, include_presences=include_presences, nonce=nonce),
+            name=f"{shard.id}:{guild_id} guild create members request",
+        )
+        self._guild_member_request_tasks.add(task)
+        task.add_done_callback(self._guild_member_request_tasks.discard)
+
+    @typing_extensions.override
+    def consume_raw_event(
+        self, event_name: str, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject
+    ) -> None:
+        # Replay can outlast the listener that requested chunks, so handle pending work before filtering.
+        if self._pending_member_requests and (pending := self._pending_member_requests.get(shard.id)):
+            name = event_name.lower()
+            if name == "resumed":
+                del self._pending_member_requests[shard.id]
+                for guild_id, nonce in pending.items():
+                    self._schedule_member_request(shard, guild_id, nonce)
+            elif name == "ready":
+                del self._pending_member_requests[shard.id]
+            elif name in ("guild_create", "guild_delete"):
+                pending.pop(snowflakes.Snowflake(payload["id"]), None)
+                if not pending:
+                    del self._pending_member_requests[shard.id]
+
+        super().consume_raw_event(event_name, shard, payload)
 
     @event_manager_base.filtered(shard_events.ShardReadyEvent, config.CacheComponents.ME)
     def on_ready(self, shard: gateway_shard.GatewayShard, payload: data_binding.JSONObject) -> None:
@@ -419,14 +453,11 @@ class EventManagerImpl(event_manager_base.EventManagerBase):
             if event:
                 event.chunk_nonce = nonce
 
-            # We create a task here instead of awaiting the result to avoid any rate-limits from delaying dispatch.
-            task = asyncio.create_task(
-                _request_guild_members(shard, guild_id, include_presences=presences_declared, nonce=nonce),
-                name=f"{shard.id}:{guild_id} guild create members request",
-            )
-
-            self._guild_member_request_tasks.add(task)
-            task.add_done_callback(self._guild_member_request_tasks.discard)
+            if shard.is_connected:
+                self._schedule_member_request(shard, guild_id, nonce)
+            else:
+                # Replayed guilds arrive before RESUMED permits outbound requests.
+                self._pending_member_requests.setdefault(shard.id, {})[guild_id] = nonce
 
         if event:
             self.dispatch(event)
