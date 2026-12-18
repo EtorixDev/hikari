@@ -37,6 +37,8 @@ __all__: typing.Sequence[str] = (
     "AutocompleteChoiceBuilder",
     "ButtonBuilder",
     "ChannelSelectMenuBuilder",
+    "CollapsibleComponentBuilder",
+    "CollapsibleItemBuilder",
     "CommandBuilder",
     "ComponentBuilder",
     "ContainerComponentBuilder",
@@ -51,8 +53,11 @@ __all__: typing.Sequence[str] = (
     "LinkButtonBuilder",
     "MediaGalleryComponentBuilder",
     "MediaGalleryItemBuilder",
+    "MenuActionItemBuilder",
     "MessageActionRowBuilder",
     "ModalActionRowBuilder",
+    "OverflowMenuComponentBuilder",
+    "OverflowMenuGroupBuilder",
     "PollAnswerBuilder",
     "PollBuilder",
     "SectionComponentBuilder",
@@ -2098,8 +2103,180 @@ class TextInputBuilder(ComponentBuilder, abc.ABC):
         """
 
 
+class MenuActionItemBuilder(ComponentBuilder, abc.ABC):
+    """An overflow menu action. Use a custom ID for actions and a URL for links."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.MENU_ACTION_ITEM]:
+        """Type of component this builder represents."""
+
+    @property
+    @abc.abstractmethod
+    def label(self) -> str:
+        """Text shown for the item."""
+
+    @property
+    @abc.abstractmethod
+    def style(self) -> components_.MenuActionItemStyle:
+        """Style of this action."""
+
+    @property
+    @abc.abstractmethod
+    def custom_id(self) -> undefined.UndefinedOr[str]:
+        """Identifier sent on clicks of non-link actions."""
+
+    @property
+    @abc.abstractmethod
+    def url(self) -> undefined.UndefinedOr[str]:
+        """Destination for a link action."""
+
+    @property
+    @abc.abstractmethod
+    def description(self) -> undefined.UndefinedOr[str]:
+        """Additional text below the label."""
+
+    @property
+    @abc.abstractmethod
+    def emoji(self) -> snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType:
+        """Emoji shown beside the label."""
+
+    @property
+    @abc.abstractmethod
+    def is_disabled(self) -> bool:
+        """Whether the action is disabled."""
+
+
+class OverflowMenuGroupBuilder(abc.ABC):
+    """A group of menu actions with an optional heading."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    def label(self) -> undefined.UndefinedOr[str]:
+        """Heading above this group."""
+
+    @property
+    @abc.abstractmethod
+    def components(self) -> typing.Sequence[MenuActionItemBuilder]:
+        """Actions in display order."""
+
+    @abc.abstractmethod
+    def add_component(self, component: MenuActionItemBuilder, /) -> Self:
+        """Append an action to this group."""
+
+    @abc.abstractmethod
+    def build(self) -> typing.MutableMapping[str, typing.Any]:
+        """Build the group."""
+
+
+class OverflowMenuComponentBuilder(ComponentBuilder, abc.ABC):
+    """An overflow menu in a message action row or section accessory.
+
+    Examples
+    --------
+    ```py
+    group = hikari.impl.OverflowMenuGroupBuilder(label="Manage")
+    group.add_component(
+        hikari.impl.MenuActionItemBuilder(label="Edit", custom_id="edit")
+    )
+    menu = hikari.impl.OverflowMenuComponentBuilder().add_group(group)
+    row = hikari.impl.MessageActionRowBuilder().add_component(menu)
+    ```
+    """
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.OVERFLOW_MENU]:
+        """Type of component this builder represents."""
+
+    @property
+    @abc.abstractmethod
+    def groups(self) -> typing.Sequence[OverflowMenuGroupBuilder]:
+        """Groups containing up to eight actions in total."""
+
+    @abc.abstractmethod
+    def add_group(self, group: OverflowMenuGroupBuilder, /) -> Self:
+        """Append a group of actions."""
+
+
+class CollapsibleItemBuilder(abc.ABC):
+    """A labelled group of components that users can expand or collapse."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    def label(self) -> str:
+        """Text shown for the item."""
+
+    @property
+    @abc.abstractmethod
+    def description(self) -> undefined.UndefinedOr[str]:
+        """Additional text below the label."""
+
+    @property
+    @abc.abstractmethod
+    def is_expanded(self) -> bool:
+        """Whether the item starts expanded."""
+
+    @property
+    @abc.abstractmethod
+    def components(self) -> typing.Sequence[CollapsibleItemBuilderComponentsT]:
+        """Components shown when expanded."""
+
+    @abc.abstractmethod
+    def add_component(self, component: CollapsibleItemBuilderComponentsT, /) -> Self:
+        """Append a component to the expandable content."""
+
+    @abc.abstractmethod
+    def build(
+        self,
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        """Build the item and collect its attachments."""
+
+
+class CollapsibleComponentBuilder(ComponentBuilder, abc.ABC):
+    """A collapsible at the top level of a message or inside a container.
+
+    Examples
+    --------
+    ```py
+    item = hikari.impl.CollapsibleItemBuilder(label="Details")
+    item.add_component(
+        hikari.impl.TextDisplayComponentBuilder(content="More information")
+    )
+    panel = hikari.impl.CollapsibleComponentBuilder().add_item(item)
+    ```
+    """
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.COLLAPSIBLE]:
+        """Type of component this builder represents."""
+
+    @property
+    @abc.abstractmethod
+    def items(self) -> typing.Sequence[CollapsibleItemBuilder]:
+        """One to ten independently expandable items."""
+
+    @abc.abstractmethod
+    def add_item(self, item: CollapsibleItemBuilder, /) -> Self:
+        """Append an expandable item."""
+
+
 class MessageActionRowBuilder(ComponentBuilder, abc.ABC):
-    """Builder class for action row components."""
+    """Builder for a row of up to five buttons and overflow menus, or a single select."""
 
     __slots__: typing.Sequence[str] = ()
 
@@ -2567,6 +2744,11 @@ class ThumbnailComponentBuilder(ComponentBuilder, abc.ABC):
     def is_spoiler(self) -> bool:
         """Whether the media is marked as a spoiler."""
 
+    @property
+    def size(self) -> undefined.UndefinedOr[components_.ThumbnailSize]:
+        """Display size of this thumbnail. Discord defaults to large responsive."""
+        return undefined.UNDEFINED
+
 
 class MediaGalleryComponentBuilder(ComponentBuilder, abc.ABC):
     """Builder class for media gallery components."""
@@ -2963,11 +3145,11 @@ class PollAnswerBuilder(abc.ABC):
 
 
 if typing.TYPE_CHECKING:
-    MessageActionRowBuilderComponentsT = ButtonBuilder | SelectMenuBuilder
+    MessageActionRowBuilderComponentsT = ButtonBuilder | SelectMenuBuilder | OverflowMenuComponentBuilder
 
     ModalActionRowBuilderComponentsT = TextInputBuilder
 
-    ContainerBuilderComponentsT = (
+    CollapsibleItemBuilderComponentsT = (
         MessageActionRowBuilder
         | TextDisplayComponentBuilder
         | SectionComponentBuilder
@@ -2976,7 +3158,9 @@ if typing.TYPE_CHECKING:
         | FileComponentBuilder
     )
 
-    SectionBuilderAccessoriesT = ButtonBuilder | ThumbnailComponentBuilder
+    ContainerBuilderComponentsT = CollapsibleItemBuilderComponentsT | CollapsibleComponentBuilder
+
+    SectionBuilderAccessoriesT = ButtonBuilder | ThumbnailComponentBuilder | OverflowMenuComponentBuilder
     SectionBuilderComponentsT = TextDisplayComponentBuilder
 
 

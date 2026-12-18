@@ -91,8 +91,7 @@ class ComponentInteraction(
     """The type of component which triggers this interaction.
 
     !!! note
-        This will never be [`hikari.components.ButtonStyle.LINK`][] as link buttons don't trigger
-        interactions.
+        Link buttons and link menu actions do not trigger interactions.
     """
 
     custom_id: str = attrs.field(eq=False)
@@ -106,6 +105,9 @@ class ComponentInteraction(
 
     message: messages.Message = attrs.field(eq=False, repr=False)
     """Object of the message the components for this interaction are attached to."""
+
+    component_id: int | None = attrs.field(default=None, kw_only=True, eq=False)
+    """Numeric ID of the component, when provided in the interaction data."""
 
     def build_response(self, type_: _ImmediateTypesT, /) -> special_endpoints.InteractionMessageBuilder:
         """Get a message response builder for use in the REST server flow.

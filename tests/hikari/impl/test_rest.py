@@ -1931,6 +1931,7 @@ class TestRESTClientImpl:
             components.ComponentType.FILE,
             components.ComponentType.SEPARATOR,
             components.ComponentType.CONTAINER,
+            components.ComponentType.COLLAPSIBLE,
         ),
     )
     def test__build_message_payload_with_singular_components_v2(self, rest_client, type):
@@ -1969,6 +1970,7 @@ class TestRESTClientImpl:
             components.ComponentType.FILE,
             components.ComponentType.SEPARATOR,
             components.ComponentType.CONTAINER,
+            components.ComponentType.COLLAPSIBLE,
         ),
     )
     def test__build_message_payload_with_multiple_components_v2(self, rest_client, type):
@@ -1977,6 +1979,19 @@ class TestRESTClientImpl:
         payload, _ = rest_client._build_message_payload(components=[component])
 
         assert payload.get("flags") is message_models.MessageFlag.IS_COMPONENTS_V2
+
+    @pytest.mark.parametrize("singular", [True, False])
+    def test__build_message_payload_with_overflow_menu(self, rest_client, singular):
+        action = special_endpoints.MenuActionItemBuilder(label="Edit", custom_id="edit")
+        menu = special_endpoints.OverflowMenuComponentBuilder(
+            groups=[special_endpoints.OverflowMenuGroupBuilder(components=[action])]
+        )
+        row = special_endpoints.MessageActionRowBuilder(components=[menu])
+        kwargs = {"component": row} if singular else {"components": [row]}
+
+        payload, _ = rest_client._build_message_payload(**kwargs)
+
+        assert payload["flags"] == message_models.MessageFlag.IS_COMPONENTS_V2
 
     def test__build_message_payload_with_mixed_components(self, rest_client):
         component_1 = mock.Mock(type=components.ComponentType.ACTION_ROW, build=mock.Mock(return_value=({}, ())))

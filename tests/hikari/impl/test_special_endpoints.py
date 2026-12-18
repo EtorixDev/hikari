@@ -2265,6 +2265,123 @@ class TestTextInput:
         assert attachments == []
 
 
+class TestOverflowMenuComponentBuilder:
+    def test_build_in_action_row(self):
+        group = special_endpoints.OverflowMenuGroupBuilder(label="Manage")
+        group.add_component(
+            special_endpoints.MenuActionItemBuilder(
+                id=4,
+                label="Delete",
+                custom_id="del",
+                style=components.MenuActionItemStyle.DANGER,
+                description="Remove",
+                emoji="❌",
+                is_disabled=True,
+            )
+        )
+        group.add_component(
+            special_endpoints.MenuActionItemBuilder(
+                label="Help", style=components.MenuActionItemStyle.LINK, url="https://example.com"
+            )
+        )
+        menu = special_endpoints.OverflowMenuComponentBuilder(id=3).add_group(group)
+        row = special_endpoints.MessageActionRowBuilder().add_interactive_button(
+            components.ButtonStyle.PRIMARY, "edit", label="Edit"
+        )
+        row.add_component(menu)
+        builder = special_endpoints.InteractionMessageBuilder(
+            base_interactions.ResponseType.MESSAGE_CREATE, flags=messages.MessageFlag.EPHEMERAL
+        ).add_component(row)
+
+        response, attachments = builder.build(mock.Mock())
+
+        data = response["data"]
+        assert data["flags"] == messages.MessageFlag.IS_COMPONENTS_V2 | messages.MessageFlag.EPHEMERAL
+        assert data["components"][0]["components"][1] == {
+            "type": 25,
+            "id": 3,
+            "groups": [
+                {
+                    "label": "Manage",
+                    "components": [
+                        {
+                            "type": 26,
+                            "id": 4,
+                            "label": "Delete",
+                            "custom_id": "del",
+                            "style": 2,
+                            "description": "Remove",
+                            "emoji": {"name": "❌"},
+                            "disabled": True,
+                        },
+                        {"type": 26, "label": "Help", "style": 3, "url": "https://example.com", "disabled": False},
+                    ],
+                }
+            ],
+        }
+        assert not attachments
+
+    @pytest.mark.parametrize(
+        "style,kwargs",
+        [
+            (components.MenuActionItemStyle.DEFAULT, {}),
+            (components.MenuActionItemStyle.DANGER, {"custom_id": "delete", "url": "https://example.com"}),
+            (components.MenuActionItemStyle.LINK, {"custom_id": "link"}),
+        ],
+    )
+    def test_rejects_invalid_action_target(self, style, kwargs):
+        with pytest.raises(ValueError):
+            special_endpoints.MenuActionItemBuilder(label="Test", style=style, **kwargs).build()
+
+    def test_total_action_limit_across_groups(self):
+        item = special_endpoints.MenuActionItemBuilder(label="Test", custom_id="test")
+        menu = special_endpoints.OverflowMenuComponentBuilder(
+            groups=[
+                special_endpoints.OverflowMenuGroupBuilder(components=[item] * 5),
+                special_endpoints.OverflowMenuGroupBuilder(components=[item] * 4),
+            ]
+        )
+        with pytest.raises(ValueError, match="at most 8 actions"):
+            menu.build()
+
+    def test_rejects_select_menu_in_same_row(self):
+        row = special_endpoints.MessageActionRowBuilder(components=[special_endpoints.OverflowMenuComponentBuilder()])
+        with pytest.raises(ValueError, match="only component"):
+            row.add_channel_menu("channel")
+
+
+class TestCollapsibleComponentBuilder:
+    def test_build_with_nested_attachment(self):
+        item = special_endpoints.CollapsibleItemBuilder(label="Details", description="Report", is_expanded=True)
+        item.add_component(special_endpoints.FileComponentBuilder(file="report.txt"))
+        panel = special_endpoints.CollapsibleComponentBuilder(id=2).add_item(item)
+        container = special_endpoints.ContainerComponentBuilder().add_component(panel)
+
+        payload, attachments = container.build()
+
+        assert payload["components"] == [
+            {
+                "type": 24,
+                "id": 2,
+                "items": [
+                    {
+                        "label": "Details",
+                        "description": "Report",
+                        "expanded": True,
+                        "components": [{"type": 13, "file": {"url": "attachment://report.txt"}, "spoiler": False}],
+                    }
+                ],
+            }
+        ]
+        assert attachments == [files.ensure_resource("report.txt")]
+
+    def test_rejects_nested_collapsible(self):
+        item = special_endpoints.CollapsibleItemBuilder(label="Details")
+        item.add_component(special_endpoints.CollapsibleComponentBuilder())
+        with pytest.raises(ValueError, match="Invalid component type"):
+            item.build()
+
+
 class TestMessageActionRowBuilder:
     def test_type_property(self):
         row = special_endpoints.MessageActionRowBuilder()
@@ -2359,10 +2476,12 @@ class TestMessageActionRowBuilder:
     def test_build(self):
         mock_component_1 = mock.Mock(
             special_endpoints.InteractiveButtonBuilder,
+            type=components.ComponentType.BUTTON,
             build=mock.Mock(return_value=(mock.Mock(type=components.ComponentType.BUTTON), ())),
         )
         mock_component_2 = mock.Mock(
             special_endpoints.InteractiveButtonBuilder,
+            type=components.ComponentType.BUTTON,
             build=mock.Mock(return_value=(mock.Mock(type=components.ComponentType.BUTTON), ())),
         )
 
@@ -2483,13 +2602,18 @@ class TestThumbnailComponentBuilder:
 
     def test_build(self):
         thumbnail = special_endpoints.ThumbnailComponentBuilder(
-            id=5855932, media="some-test-file.png", description="a cool image", spoiler=False
+            id=5855932,
+            media="some-test-file.png",
+            description="a cool image",
+            spoiler=False,
+            size=components.ThumbnailSize.MEDIUM_RESPONSIVE,
         )
 
         payload, attachments = thumbnail.build()
 
         assert payload == {
             "type": components.ComponentType.THUMBNAIL,
+            "size": 2,
             "id": 5855932,
             "media": {"url": "attachment://some-test-file.png"},
             "description": "a cool image",
