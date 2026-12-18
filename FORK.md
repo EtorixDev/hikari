@@ -3,7 +3,8 @@
 | Feature | Branch | Change |
 | --- | --- | --- |
 | Nameplates | [`feature/nameplates`](https://github.com/EtorixDev/hikari/tree/feature/nameplates) | Exposes global and guild collectibles, resolves display precedence, and builds nameplate asset URLs. |
-| Modal Components | [`feature/modal-components`](https://github.com/EtorixDev/hikari/tree/feature/modal-components) | Builds and reads labeled inputs, selects, file uploads, radio groups, checkboxes, and text displays. Resolves selected entities and attachments. |
+| Message Components | [`feature/message-components`](https://github.com/EtorixDev/hikari/tree/feature/message-components) | Builds and reads overflow menus, menu actions, collapsibles, and thumbnail sizes. Sets the Components V2 flag for rows with overflow menus. |
+| Modal Components | [`feature/modal-components`](https://github.com/EtorixDev/hikari/tree/feature/modal-components) | Builds and reads labeled inputs, selects, file uploads, radio groups, checkboxes, color pickers, and text displays. Resolves selected entities and attachments. |
 | Role Hierarchy | [`bugfix/role-hierarchy-order`](https://github.com/EtorixDev/hikari/tree/bugfix/role-hierarchy-order) | Ranks `@everyone` lowest. Among other roles at the same position, the lower role ID ranks higher. |
 | Soft-Deleted Member Lookups | [`bugfix/cache-deleted-members`](https://github.com/EtorixDev/hikari/tree/bugfix/cache-deleted-members) | Excludes soft-deleted cached members from `get_member` and `get_members_view`. |
 | Bot-Only Member Caching | [`bugfix/only-my-member-cache`](https://github.com/EtorixDev/hikari/tree/bugfix/only-my-member-cache) | Honors `only_my_member` and refreshes existing member references in messages and voice states. Requires `bugfix/cache-deleted-members` for visibility, `bugfix/ready-guild-cache` for shared message references, and `bugfix/shard-resume-user-id` for replay. |

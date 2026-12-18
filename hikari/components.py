@@ -27,6 +27,9 @@ __all__: typing.Sequence[str] = (
     "ButtonComponent",
     "ButtonStyle",
     "ChannelSelectMenuComponent",
+    "CollapsibleComponent",
+    "CollapsibleItem",
+    "CollapsibleItemTypesT",
     "ComponentType",
     "ContainerComponent",
     "ContainerTypesT",
@@ -39,10 +42,14 @@ __all__: typing.Sequence[str] = (
     "MediaLoadingType",
     "MediaResource",
     "MediaResourceFlag",
+    "MenuActionItemComponent",
+    "MenuActionItemStyle",
     "MessageActionRowComponent",
     "MessageComponentTypesT",
     "ModalActionRowComponent",
     "ModalComponentTypesT",
+    "OverflowMenuComponent",
+    "OverflowMenuGroup",
     "PartialComponent",
     "SectionComponent",
     "SelectMenuComponent",
@@ -54,6 +61,7 @@ __all__: typing.Sequence[str] = (
     "TextInputStyle",
     "TextSelectMenuComponent",
     "ThumbnailComponent",
+    "ThumbnailSize",
     "TopLevelComponentTypesT",
 )
 
@@ -81,11 +89,7 @@ class ComponentType(int, enums.Enum):
     """Types of components found within Discord."""
 
     ACTION_ROW = 1
-    """A non-interactive container component for other types of components.
-
-    !!! note
-        As of writing this can only contain one component type.
-    """
+    """A row of up to five buttons and overflow menus, or a single select menu."""
 
     BUTTON = 2
     """A button component.
@@ -114,12 +118,7 @@ class ComponentType(int, enums.Enum):
     """A channel select menu within a message action row or modal label."""
 
     SECTION = 9
-    """A section component.
-
-    !!! note
-        As this is a container component it can never be contained within another
-        component and therefore will always be top-level.
-    """
+    """A section of text with a button, thumbnail or overflow menu accessory."""
 
     TEXT_DISPLAY = 10
     """A text display within a message or at the top level of a modal."""
@@ -164,8 +163,42 @@ class ComponentType(int, enums.Enum):
     CHECKBOX = 23
     """A single checkbox within a modal label."""
 
+    COLLAPSIBLE = 24
+    """A group of independently expandable items in a message or container."""
+
+    OVERFLOW_MENU = 25
+    """A menu of actions in a message action row or section accessory."""
+
+    MENU_ACTION_ITEM = 26
+    """An action or link within an overflow menu group."""
+
     COLOR_PICKER = 28
     """A color picker within a modal label."""
+
+
+@typing.final
+class MenuActionItemStyle(int, enums.Enum):
+    """Styles for actions in an overflow menu."""
+
+    DEFAULT = 1
+    """A standard action."""
+
+    DANGER = 2
+    """A destructive action."""
+
+    LINK = 3
+    """A link that opens a URL without sending an interaction."""
+
+
+@typing.final
+class ThumbnailSize(int, enums.Enum):
+    """Thumbnail display sizes. Responsive sizes shrink on narrow layouts."""
+
+    LARGE_RESPONSIVE = 0
+    LARGE = 1
+    MEDIUM_RESPONSIVE = 2
+    MEDIUM = 3
+    SMALL = 4
 
 
 @typing.final
@@ -342,6 +375,51 @@ class ButtonComponent(PartialComponent):
 
     is_disabled: bool = attrs.field(eq=False)
     """Whether the button is disabled."""
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class MenuActionItemComponent(PartialComponent):
+    """An action or link in an overflow menu."""
+
+    label: str = attrs.field()
+    """Text shown for the action."""
+
+    style: MenuActionItemStyle | int = attrs.field()
+    """How the action is displayed and whether it opens a link."""
+
+    custom_id: str | None = attrs.field()
+    """Identifier sent when the action is clicked, or [`None`][] for links."""
+
+    url: str | None = attrs.field()
+    """Destination for a link, or [`None`][] for an interactive action."""
+
+    description: str | None = attrs.field()
+    """Additional text below the label."""
+
+    emoji: emojis.Emoji | None = attrs.field()
+    """Emoji shown beside the label."""
+
+    is_disabled: bool = attrs.field()
+    """Whether the action is disabled."""
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class OverflowMenuGroup:
+    """A group of actions in an overflow menu."""
+
+    label: str | None = attrs.field()
+    """Optional heading above the actions."""
+
+    components: typing.Sequence[MenuActionItemComponent] = attrs.field()
+    """Actions in display order."""
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class OverflowMenuComponent(PartialComponent):
+    """A button that opens a menu of grouped actions."""
+
+    groups: typing.Sequence[OverflowMenuGroup] = attrs.field()
+    """Groups of actions in display order."""
 
 
 @attrs.define(kw_only=True, weakref_slot=False)
@@ -529,6 +607,9 @@ class ThumbnailComponent(PartialComponent):
     is_spoiler: bool = attrs.field()
     """Whether the thumbnail is marked as a spoiler."""
 
+    size: ThumbnailSize | int = attrs.field(default=ThumbnailSize.LARGE_RESPONSIVE)
+    """Display size of this thumbnail."""
+
 
 @attrs.define(kw_only=True, weakref_slot=False)
 class TextDisplayComponent(PartialComponent):
@@ -589,6 +670,31 @@ class FileComponent(PartialComponent):
 
 
 @attrs.define(kw_only=True, weakref_slot=False)
+class CollapsibleItem:
+    """A section of a collapsible that a user can expand on their client."""
+
+    label: str = attrs.field()
+    """Heading displayed even when the item is collapsed."""
+
+    description: str | None = attrs.field()
+    """Additional text below the label."""
+
+    is_expanded: bool = attrs.field()
+    """Whether the item starts expanded."""
+
+    components: typing.Sequence[CollapsibleItemTypesT] = attrs.field()
+    """Components displayed when expanded."""
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class CollapsibleComponent(PartialComponent):
+    """A group of items that users can expand without sending an interaction."""
+
+    items: typing.Sequence[CollapsibleItem] = attrs.field()
+    """Items in display order."""
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
 class ContainerComponent(PartialComponent):
     """Represents a container component."""
 
@@ -602,29 +708,7 @@ class ContainerComponent(PartialComponent):
     """The components within the container."""
 
 
-TopLevelComponentTypesT = (
-    ActionRowComponent[PartialComponent]
-    | TextDisplayComponent
-    | SectionComponent
-    | MediaGalleryComponent
-    | SeparatorComponent
-    | FileComponent
-    | ContainerComponent
-)
-"""Type hints of the values which are valid for top level components.
-
-The following values are valid for this:
-
-* [`hikari.components.ActionRowComponent`][]
-* [`hikari.components.TextDisplayComponent`][]
-* [`hikari.components.SectionComponent`][]
-* [`hikari.components.MediaGalleryComponent`][]
-* [`hikari.components.SeparatorComponent`][]
-* [`hikari.components.FileComponent`][]
-* [`hikari.components.ContainerComponent`][]
-"""
-
-ContainerTypesT = (
+CollapsibleItemTypesT = (
     ActionRowComponent[PartialComponent]
     | TextDisplayComponent
     | SectionComponent
@@ -632,17 +716,13 @@ ContainerTypesT = (
     | SeparatorComponent
     | FileComponent
 )
-"""Type hints of the values which are valid for container components.
+"""Components that can appear inside a collapsible item."""
 
-The following values are valid for this:
+ContainerTypesT = CollapsibleItemTypesT | CollapsibleComponent
+"""Components that can appear inside a container."""
 
-* [`hikari.components.ActionRowComponent`][]
-* [`hikari.components.TextDisplayComponent`][]
-* [`hikari.components.SectionComponent`][]
-* [`hikari.components.MediaGalleryComponent`][]
-* [`hikari.components.SeparatorComponent`][]
-* [`hikari.components.FileComponent`][]
-"""
+TopLevelComponentTypesT = ContainerTypesT | ContainerComponent
+"""Components that can appear at the top level of a message."""
 
 SectionComponentTypesT = TextDisplayComponent
 """Type hints of the values which are valid for section components.
@@ -652,13 +732,14 @@ The following values are valid for this:
 * [`hikari.components.TextDisplayComponent`][]
 """
 
-SectionAccessoryTypesT = ButtonComponent | ThumbnailComponent
+SectionAccessoryTypesT = ButtonComponent | ThumbnailComponent | OverflowMenuComponent
 """Type hints of the values which are valid for section accessories.
 
 The following values are valid for this:
 
 * [`hikari.components.ButtonComponent`][]
 * [`hikari.components.ThumbnailComponent`][]
+* [`hikari.components.OverflowMenuComponent`][]
 """
 
 SelectMenuTypesT = typing.Literal[
@@ -730,13 +811,14 @@ The following values are included in this:
 * [`hikari.components.ButtonStyle.DANGER`][]
 """
 
-MessageComponentTypesT = ButtonComponent | SelectMenuComponent
+MessageComponentTypesT = ButtonComponent | SelectMenuComponent | OverflowMenuComponent
 """Type hint of the [`hikari.components.PartialComponent`][] that be contained in a [`hikari.components.PartialComponent`][].
 
 The following values are valid for this:
 
 * [`hikari.components.ButtonComponent`][]
 * [`hikari.components.SelectMenuComponent`][]
+* [`hikari.components.OverflowMenuComponent`][]
 """  # noqa: E501
 ModalComponentTypesT = TextInputComponent
 """Type of input that a legacy modal action row can contain."""
@@ -755,6 +837,9 @@ COMPONENT_V2_TYPES: typing.Final[frozenset[ComponentType]] = frozenset(
         ComponentType.FILE,
         ComponentType.SEPARATOR,
         ComponentType.CONTAINER,
+        ComponentType.COLLAPSIBLE,
+        ComponentType.OVERFLOW_MENU,
+        ComponentType.MENU_ACTION_ITEM,
     )
 )
 """Component types that require the components v2 flag when used in messages.
@@ -768,4 +853,7 @@ The following values are included in this:
 * [`hikari.components.ComponentType.FILE`][]
 * [`hikari.components.ComponentType.SEPARATOR`][]
 * [`hikari.components.ComponentType.CONTAINER`][]
+* [`hikari.components.ComponentType.COLLAPSIBLE`][]
+* [`hikari.components.ComponentType.OVERFLOW_MENU`][]
+* [`hikari.components.ComponentType.MENU_ACTION_ITEM`][]
 """

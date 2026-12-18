@@ -36,6 +36,8 @@ __all__: typing.Sequence[str] = (
     "ChannelSelectMenuBuilder",
     "CheckboxBuilder",
     "CheckboxGroupBuilder",
+    "CollapsibleComponentBuilder",
+    "CollapsibleItemBuilder",
     "ColorPickerBuilder",
     "CommandBuilder",
     "ContainerComponentBuilder",
@@ -52,8 +54,11 @@ __all__: typing.Sequence[str] = (
     "LinkButtonBuilder",
     "MediaGalleryComponentBuilder",
     "MediaGalleryItemBuilder",
+    "MenuActionItemBuilder",
     "MessageActionRowBuilder",
     "ModalActionRowBuilder",
+    "OverflowMenuComponentBuilder",
+    "OverflowMenuGroupBuilder",
     "PollAnswerBuilder",
     "PollBuilder",
     "PremiumButtonBuilder",
@@ -1189,6 +1194,29 @@ class InteractionDeferredBuilder(special_endpoints.InteractionDeferredBuilder):
         return {"type": self._type}, ()
 
 
+def build_message_components(
+    components: typing.Sequence[special_endpoints.ComponentBuilder], flags: undefined.UndefinedOr[int]
+) -> tuple[list[data_binding.JSONObject], list[files.Resource[files.AsyncReader]], undefined.UndefinedOr[int]]:
+    """Serialize message components and infer the Components V2 flag for REST and interaction responses."""
+    payloads: list[data_binding.JSONObject] = []
+    attachments: list[files.Resource[files.AsyncReader]] = []
+    for component in components:
+        payload, resources = component.build()
+        payloads.append(payload)
+        attachments.extend(resources)
+
+        # A row requires V2 when it contains an overflow menu, even alongside legacy buttons.
+        if component.type in component_models.COMPONENT_V2_TYPES or (
+            component.type == component_models.ComponentType.ACTION_ROW
+            and any(
+                child["type"] == component_models.ComponentType.OVERFLOW_MENU for child in payload.get("components", ())
+            )
+        ):
+            flags = (flags or 0) | messages.MessageFlag.IS_COMPONENTS_V2
+
+    return payloads, attachments, flags
+
+
 @attrs_extensions.with_copy
 @attrs.define(kw_only=False, weakref_slot=False)
 class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
@@ -1385,25 +1413,6 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
         self._poll = poll
         return self
 
-    def _build_components(
-        self,
-    ) -> tuple[
-        typing.Sequence[typing.MutableMapping[str, typing.Any]], typing.Sequence[files.Resource[files.AsyncReader]]
-    ]:
-        components = []
-        attachments: list[files.Resource[files.AsyncReader]] = []
-        if self._components:
-            for component in self._components:
-                component_payload, component_attachments = component.build()
-                components.append(component_payload)
-                attachments.extend(component_attachments)
-
-                if component.type in component_models.COMPONENT_V2_TYPES:
-                    if self._flags is undefined.UNDEFINED:
-                        self._flags = 0
-                    self._flags |= messages.MessageFlag.IS_COMPONENTS_V2
-        return components, attachments
-
     @typing_extensions.override
     def build(
         self, entity_factory: entity_factory_.EntityFactory, /
@@ -1438,15 +1447,16 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
         elif self._embeds is None:
             data.put("embeds", None)
 
+        flags = self.flags
         if self._components:
-            components, component_attachments = self._build_components()
+            components, component_attachments, flags = build_message_components(self._components, flags)
             final_attachments.extend(component_attachments)
 
             data["components"] = components
         elif self._components is None:
             data.put("components", None)
 
-        data.put("flags", self.flags)
+        data.put("flags", flags)
         data.put("tts", self.is_tts)
         data.put("poll", self.poll, conversion=lambda poll: poll.build())
 
@@ -2443,6 +2453,300 @@ class TextInputBuilder(special_endpoints.TextInputBuilder):
 
 
 @attrs.define(kw_only=True, weakref_slot=False)
+class MenuActionItemBuilder(special_endpoints.MenuActionItemBuilder):
+    """Standard implementation of [`hikari.api.special_endpoints.MenuActionItemBuilder`][]."""
+
+    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
+    _label: str = attrs.field(alias="label")
+    _style: component_models.MenuActionItemStyle = attrs.field(
+        alias="style", default=component_models.MenuActionItemStyle.DEFAULT
+    )
+    _custom_id: undefined.UndefinedOr[str] = attrs.field(alias="custom_id", default=undefined.UNDEFINED)
+    _url: undefined.UndefinedOr[str] = attrs.field(alias="url", default=undefined.UNDEFINED)
+    _description: undefined.UndefinedOr[str] = attrs.field(alias="description", default=undefined.UNDEFINED)
+    _emoji: snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType = attrs.field(
+        alias="emoji", default=undefined.UNDEFINED
+    )
+    _is_disabled: bool = attrs.field(alias="is_disabled", default=False)
+
+    @property
+    @typing_extensions.override
+    def type(self) -> typing.Literal[component_models.ComponentType.MENU_ACTION_ITEM]:
+        return component_models.ComponentType.MENU_ACTION_ITEM
+
+    @property
+    @typing_extensions.override
+    def id(self) -> undefined.UndefinedOr[int]:
+        return self._id
+
+    @property
+    @typing_extensions.override
+    def label(self) -> str:
+        return self._label
+
+    @property
+    @typing_extensions.override
+    def style(self) -> component_models.MenuActionItemStyle:
+        return self._style
+
+    @property
+    @typing_extensions.override
+    def custom_id(self) -> undefined.UndefinedOr[str]:
+        return self._custom_id
+
+    @property
+    @typing_extensions.override
+    def url(self) -> undefined.UndefinedOr[str]:
+        return self._url
+
+    @property
+    @typing_extensions.override
+    def description(self) -> undefined.UndefinedOr[str]:
+        return self._description
+
+    @property
+    @typing_extensions.override
+    def emoji(self) -> snowflakes.Snowflakeish | emojis.Emoji | str | undefined.UndefinedType:
+        return self._emoji
+
+    @property
+    @typing_extensions.override
+    def is_disabled(self) -> bool:
+        return self._is_disabled
+
+    @typing_extensions.override
+    def build(
+        self,
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        if self._style == component_models.MenuActionItemStyle.LINK:
+            if not self._url or self._custom_id is not undefined.UNDEFINED:
+                msg = "Link actions require a URL and cannot have a custom ID"
+                raise ValueError(msg)
+        elif not self._custom_id or self._url is not undefined.UNDEFINED:
+            msg = "Non-link actions require a custom ID and cannot have a URL"
+            raise ValueError(msg)
+
+        payload = data_binding.JSONObjectBuilder()
+        payload["type"] = self.type
+        payload["label"] = self._label
+        payload["style"] = self._style
+        payload["disabled"] = self._is_disabled
+        payload.put("id", self._id)
+        payload.put("custom_id", self._custom_id)
+        payload.put("url", self._url)
+        payload.put("description", self._description)
+        emoji_id, emoji_name = _build_emoji(self._emoji)
+        if emoji_id is not undefined.UNDEFINED:
+            payload["emoji"] = {"id": emoji_id}
+        elif emoji_name is not undefined.UNDEFINED:
+            payload["emoji"] = {"name": emoji_name}
+
+        return payload, ()
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class OverflowMenuGroupBuilder(special_endpoints.OverflowMenuGroupBuilder):
+    """Standard implementation of [`hikari.api.special_endpoints.OverflowMenuGroupBuilder`][]."""
+
+    _label: undefined.UndefinedOr[str] = attrs.field(alias="label", default=undefined.UNDEFINED)
+    _components: list[special_endpoints.MenuActionItemBuilder] = attrs.field(alias="components", factory=list)
+
+    @property
+    @typing_extensions.override
+    def label(self) -> undefined.UndefinedOr[str]:
+        return self._label
+
+    @property
+    @typing_extensions.override
+    def components(self) -> typing.Sequence[special_endpoints.MenuActionItemBuilder]:
+        return self._components.copy()
+
+    @typing_extensions.override
+    def add_component(self, component: special_endpoints.MenuActionItemBuilder, /) -> Self:
+        self._components.append(component)
+        return self
+
+    @typing_extensions.override
+    def build(self) -> typing.MutableMapping[str, typing.Any]:
+        if not 1 <= len(self._components) <= 8:
+            msg = "An overflow menu group must contain 1 to 8 actions"
+            raise ValueError(msg)
+
+        payload = data_binding.JSONObjectBuilder()
+        payload.put("label", self._label)
+        payload["components"] = [item.build()[0] for item in self._components]
+        return payload
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class OverflowMenuComponentBuilder(special_endpoints.OverflowMenuComponentBuilder):
+    """Standard implementation of [`hikari.api.special_endpoints.OverflowMenuComponentBuilder`][]."""
+
+    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
+    _groups: list[special_endpoints.OverflowMenuGroupBuilder] = attrs.field(alias="groups", factory=list)
+
+    @property
+    @typing_extensions.override
+    def type(self) -> typing.Literal[component_models.ComponentType.OVERFLOW_MENU]:
+        return component_models.ComponentType.OVERFLOW_MENU
+
+    @property
+    @typing_extensions.override
+    def id(self) -> undefined.UndefinedOr[int]:
+        return self._id
+
+    @property
+    @typing_extensions.override
+    def groups(self) -> typing.Sequence[special_endpoints.OverflowMenuGroupBuilder]:
+        return self._groups.copy()
+
+    @typing_extensions.override
+    def add_group(self, group: special_endpoints.OverflowMenuGroupBuilder, /) -> Self:
+        self._groups.append(group)
+        return self
+
+    @typing_extensions.override
+    def build(
+        self,
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        if not 1 <= len(self._groups) <= 8:
+            msg = "An overflow menu must contain 1 to 8 groups"
+            raise ValueError(msg)
+
+        groups = [group.build() for group in self._groups]
+        if sum(len(group["components"]) for group in groups) > 8:
+            msg = "An overflow menu can have at most 8 actions in total"
+            raise ValueError(msg)
+
+        payload = data_binding.JSONObjectBuilder()
+        payload["type"] = self.type
+        payload.put("id", self._id)
+        payload["groups"] = groups
+        return payload, ()
+
+
+_COLLAPSIBLE_CHILD_TYPES = frozenset(
+    (
+        component_models.ComponentType.ACTION_ROW,
+        component_models.ComponentType.SECTION,
+        component_models.ComponentType.TEXT_DISPLAY,
+        component_models.ComponentType.MEDIA_GALLERY,
+        component_models.ComponentType.SEPARATOR,
+        component_models.ComponentType.FILE,
+    )
+)
+
+
+def _build_children(
+    children: typing.Sequence[special_endpoints.ComponentBuilder | special_endpoints.CollapsibleItemBuilder],
+) -> tuple[list[data_binding.JSONObject], list[files.Resource[files.AsyncReader]]]:
+    payloads: list[data_binding.JSONObject] = []
+    attachments: list[files.Resource[files.AsyncReader]] = []
+    for child in children:
+        payload, resources = child.build()
+        payloads.append(payload)
+        attachments.extend(resources)
+    return payloads, attachments
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class CollapsibleItemBuilder(special_endpoints.CollapsibleItemBuilder):
+    """Standard implementation of [`hikari.api.special_endpoints.CollapsibleItemBuilder`][]."""
+
+    _label: str = attrs.field(alias="label")
+    _description: undefined.UndefinedOr[str] = attrs.field(alias="description", default=undefined.UNDEFINED)
+    _is_expanded: bool = attrs.field(alias="is_expanded", default=False)
+    _components: list[special_endpoints.CollapsibleItemBuilderComponentsT] = attrs.field(
+        alias="components", factory=list
+    )
+
+    @property
+    @typing_extensions.override
+    def label(self) -> str:
+        return self._label
+
+    @property
+    @typing_extensions.override
+    def description(self) -> undefined.UndefinedOr[str]:
+        return self._description
+
+    @property
+    @typing_extensions.override
+    def is_expanded(self) -> bool:
+        return self._is_expanded
+
+    @property
+    @typing_extensions.override
+    def components(self) -> typing.Sequence[special_endpoints.CollapsibleItemBuilderComponentsT]:
+        return self._components.copy()
+
+    @typing_extensions.override
+    def add_component(self, component: special_endpoints.CollapsibleItemBuilderComponentsT, /) -> Self:
+        self._components.append(component)
+        return self
+
+    @typing_extensions.override
+    def build(
+        self,
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        if not self._components:
+            msg = "A collapsible item must contain at least one component"
+            raise ValueError(msg)
+        if any(component.type not in _COLLAPSIBLE_CHILD_TYPES for component in self._components):
+            msg = "Invalid component type in a collapsible item"
+            raise ValueError(msg)
+
+        payload = data_binding.JSONObjectBuilder()
+        payload["label"] = self._label
+        payload.put("description", self._description)
+        payload["expanded"] = self._is_expanded
+        payload["components"], attachments = _build_children(self._components)
+        return payload, attachments
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class CollapsibleComponentBuilder(special_endpoints.CollapsibleComponentBuilder):
+    """Standard implementation of [`hikari.api.special_endpoints.CollapsibleComponentBuilder`][]."""
+
+    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
+    _items: list[special_endpoints.CollapsibleItemBuilder] = attrs.field(alias="items", factory=list)
+
+    @property
+    @typing_extensions.override
+    def type(self) -> typing.Literal[component_models.ComponentType.COLLAPSIBLE]:
+        return component_models.ComponentType.COLLAPSIBLE
+
+    @property
+    @typing_extensions.override
+    def id(self) -> undefined.UndefinedOr[int]:
+        return self._id
+
+    @property
+    @typing_extensions.override
+    def items(self) -> typing.Sequence[special_endpoints.CollapsibleItemBuilder]:
+        return self._items.copy()
+
+    @typing_extensions.override
+    def add_item(self, item: special_endpoints.CollapsibleItemBuilder, /) -> Self:
+        self._items.append(item)
+        return self
+
+    @typing_extensions.override
+    def build(
+        self,
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        if not 1 <= len(self._items) <= 10:
+            msg = "A collapsible must contain 1 to 10 items"
+            raise ValueError(msg)
+
+        payload = data_binding.JSONObjectBuilder()
+        payload["type"] = self.type
+        payload.put("id", self._id)
+        payload["items"], attachments = _build_children(self._items)
+        return payload, attachments
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
 class MessageActionRowBuilder(special_endpoints.MessageActionRowBuilder):
     """Standard implementation of [`hikari.api.special_endpoints.MessageActionRowBuilder`][]."""
 
@@ -2450,7 +2754,6 @@ class MessageActionRowBuilder(special_endpoints.MessageActionRowBuilder):
     _components: list[special_endpoints.MessageActionRowBuilderComponentsT] = attrs.field(
         alias="components", factory=list
     )
-    _stored_type: int | None = attrs.field(default=None, init=False)
 
     @property
     @typing_extensions.override
@@ -2467,16 +2770,21 @@ class MessageActionRowBuilder(special_endpoints.MessageActionRowBuilder):
     def components(self) -> typing.Sequence[special_endpoints.MessageActionRowBuilderComponentsT]:
         return self._components.copy()
 
-    def _assert_can_add_type(self, type_: component_models.ComponentType | int, /) -> None:
-        if self._stored_type is not None and self._stored_type != type_:
-            msg = f"{type_} component type cannot be added to a container which already holds {self._stored_type}"
+    @staticmethod
+    def _validate_components(components: typing.Sequence[special_endpoints.MessageActionRowBuilderComponentsT]) -> None:
+        if len(components) > 5:
+            msg = "An action row can have at most five buttons and overflow menus"
             raise ValueError(msg)
-
-        self._stored_type = type_
+        if len(components) > 1 and any(
+            child.type not in (component_models.ComponentType.BUTTON, component_models.ComponentType.OVERFLOW_MENU)
+            for child in components
+        ):
+            msg = "A select menu must be the only component in its action row"
+            raise ValueError(msg)
 
     @typing_extensions.override
     def add_component(self, component: special_endpoints.MessageActionRowBuilderComponentsT, /) -> Self:
-        self._assert_can_add_type(component.type)
+        self._validate_components([*self._components, component])
         self._components.append(component)
         return self
 
@@ -2598,15 +2906,8 @@ class MessageActionRowBuilder(special_endpoints.MessageActionRowBuilder):
         payload.put("id", self._id)
         payload.put("type", component_models.ComponentType.ACTION_ROW)
 
-        components_payload: typing.MutableSequence[typing.Any] = []
-        attachments: typing.MutableSequence[files.Resource[files.AsyncReader]] = []
-        for component in self.components:
-            component_payload, component_attachments = component.build()
-            components_payload.append(component_payload)
-            attachments.extend(component_attachments)
-
-        payload.put_array("components", components_payload)
-
+        self._validate_components(self._components)
+        payload["components"], attachments = _build_children(self._components)
         return payload, attachments
 
 
@@ -3268,6 +3569,9 @@ class ThumbnailComponentBuilder(special_endpoints.ThumbnailComponentBuilder):
     _media: files.Resourceish = attrs.field(alias="media")
     _description: undefined.UndefinedOr[str] = attrs.field(alias="description", default=undefined.UNDEFINED)
     _spoiler: bool = attrs.field(alias="spoiler", default=False)
+    _size: undefined.UndefinedOr[component_models.ThumbnailSize] = attrs.field(
+        alias="size", default=undefined.UNDEFINED
+    )
 
     @property
     @typing_extensions.override
@@ -3294,6 +3598,11 @@ class ThumbnailComponentBuilder(special_endpoints.ThumbnailComponentBuilder):
     def is_spoiler(self) -> bool:
         return self._spoiler
 
+    @property
+    @typing_extensions.override
+    def size(self) -> undefined.UndefinedOr[component_models.ThumbnailSize]:
+        return self._size
+
     @typing_extensions.override
     def build(
         self,
@@ -3307,6 +3616,7 @@ class ThumbnailComponentBuilder(special_endpoints.ThumbnailComponentBuilder):
 
         payload.put("id", self._id)
         payload.put("description", self._description)
+        payload.put("size", self._size)
 
         return payload, (media_resource,)
 
@@ -3589,15 +3899,7 @@ class ContainerComponentBuilder(special_endpoints.ContainerComponentBuilder):
         payload.put("id", self._id)
         payload.put("accent_color", self._accent_color)
 
-        components_payload: typing.MutableSequence[typing.MutableMapping[str, typing.Any]] = []
-        attachments: typing.MutableSequence[files.Resource[files.AsyncReader]] = []
-        for component in self.components:
-            component_payload, component_attachments = component.build()
-            components_payload.append(component_payload)
-            attachments.extend(component_attachments)
-
-        payload.put_array("components", components_payload)
-
+        payload["components"], attachments = _build_children(self._components)
         return payload, attachments
 
 

@@ -5475,6 +5475,16 @@ class TestEntityFactoryImpl:
             "attachment_size_limit": 12345,
         }
 
+    def test_deserialize_menu_action_interaction(self, entity_factory_impl, component_interaction_payload):
+        component_interaction_payload["data"] = {"component_type": 26, "id": 3, "custom_id": "edit"}
+
+        interaction = entity_factory_impl.deserialize_component_interaction(component_interaction_payload)
+
+        assert interaction.component_type is component_models.ComponentType.MENU_ACTION_ITEM
+        assert interaction.component_id == 3
+        assert interaction.custom_id == "edit"
+        assert interaction.values == ()
+
     def test_deserialize_component_interaction(
         self,
         entity_factory_impl,
@@ -5495,6 +5505,7 @@ class TestEntityFactoryImpl:
         assert interaction.version == 1
         assert interaction.channel == entity_factory_impl._deserialize_interaction_channel(guild_text_channel_payload)
         assert interaction.component_type is component_models.ComponentType.BUTTON
+        assert interaction.component_id is None
         assert interaction.custom_id == "click_one"
         assert interaction.guild_id == 290926798626357999
         assert interaction.message == entity_factory_impl.deserialize_message(message_payload)
@@ -6549,6 +6560,79 @@ class TestEntityFactoryImpl:
 
         assert action_row.components == []
 
+    def test_deserialize_overflow_menu_in_row_and_section(self, entity_factory_impl, section_payload):
+        menu = {
+            "type": 25,
+            "id": 2,
+            "groups": [
+                {
+                    "label": "Manage",
+                    "components": [
+                        {"type": 26, "id": 3, "label": "Edit", "custom_id": "edit"},
+                        {
+                            "type": 26,
+                            "id": 4,
+                            "label": "Delete",
+                            "custom_id": "delete",
+                            "style": 2,
+                            "description": "Remove this message",
+                            "emoji": {"name": "❌"},
+                            "disabled": True,
+                        },
+                    ],
+                },
+                {"components": [{"type": 26, "id": 5, "label": "Help", "url": "https://example.com", "style": 3}]},
+            ],
+        }
+        section_payload["accessory"] = menu
+        row = entity_factory_impl._deserialize_action_row_component({"type": 1, "id": 1, "components": [menu]})
+        section = entity_factory_impl._deserialize_section_component(section_payload)
+
+        assert row.components == [section.accessory]
+        assert isinstance(section.accessory, component_models.OverflowMenuComponent)
+        manage, links = section.accessory.groups
+        assert manage.label == "Manage"
+        edit, delete = manage.components
+        assert edit.style is component_models.MenuActionItemStyle.DEFAULT
+        assert edit.custom_id == "edit"
+        assert delete.style is component_models.MenuActionItemStyle.DANGER
+        assert delete.description == "Remove this message"
+        assert str(delete.emoji) == "❌"
+        assert delete.is_disabled
+        assert links.label is None
+        assert links.components[0].custom_id is None
+        assert links.components[0].url == "https://example.com"
+
+    @pytest.mark.parametrize("in_container", [True, False])
+    def test_deserialize_collapsible(self, entity_factory_impl, in_container, action_row_payload, text_display_payload):
+        payload = {
+            "type": 24,
+            "id": 1,
+            "items": [
+                {
+                    "label": "Details",
+                    "description": "More info",
+                    "expanded": True,
+                    "components": [text_display_payload],
+                },
+                {"label": "Actions", "components": [action_row_payload, {"type": 9999}]},
+            ],
+        }
+        if in_container:
+            payload = {"type": 17, "id": 2, "components": [payload]}
+
+        (component,) = entity_factory_impl._deserialize_top_level_components([payload])
+        if in_container:
+            (component,) = component.components
+        assert isinstance(component, component_models.CollapsibleComponent)
+        details, actions = component.items
+        assert details.label == "Details"
+        assert details.description == "More info"
+        assert details.is_expanded
+        assert details.components == [entity_factory_impl._deserialize_text_display_component(text_display_payload)]
+        assert not actions.is_expanded
+        assert actions.components == [entity_factory_impl._deserialize_action_row_component(action_row_payload)]
+
     def test__deserialize_section_component(
         self, entity_factory_impl, section_payload, button_payload, text_display_payload
     ):
@@ -6566,7 +6650,9 @@ class TestEntityFactoryImpl:
             entity_factory_impl._deserialize_section_component(section_payload)
 
     def test__deserialize_thumbnail_component(self, entity_factory_impl, thumbnail_payload, media_payload):
+        thumbnail_payload["size"] = 4
         thumbnail = entity_factory_impl._deserialize_thumbnail_component(thumbnail_payload)
+        assert thumbnail.size is component_models.ThumbnailSize.SMALL
 
         assert thumbnail.type == component_models.ComponentType.THUMBNAIL
         assert thumbnail.id == 9824133
@@ -6582,6 +6668,7 @@ class TestEntityFactoryImpl:
 
         thumbnail = entity_factory_impl._deserialize_thumbnail_component(thumbnail_payload)
 
+        assert thumbnail.size is component_models.ThumbnailSize.LARGE_RESPONSIVE
         assert thumbnail.description is None
         assert thumbnail.is_spoiler is False
 

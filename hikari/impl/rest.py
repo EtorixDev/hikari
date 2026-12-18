@@ -49,7 +49,6 @@ from hikari import applications
 from hikari import channels as channels_
 from hikari import colors
 from hikari import commands
-from hikari import components as components_
 from hikari import embeds as embeds_
 from hikari import emojis
 from hikari import errors
@@ -1535,30 +1534,13 @@ class RESTClientImpl(rest_api.RESTClient):
 
         serialized_components: undefined.UndefinedOr[list[data_binding.JSONObject]] = undefined.UNDEFINED
         if component is not undefined.UNDEFINED:
-            if component is not None:
-                component_payload, component_attachments = component.build()
-                serialized_components = [component_payload]
-                resources.extend(component_attachments)
+            components = (component,) if component is not None else ()
 
-                if component.type in components_.COMPONENT_V2_TYPES:
-                    if flags is undefined.UNDEFINED:
-                        flags = 0
-                    flags |= messages_.MessageFlag.IS_COMPONENTS_V2
-            else:
-                serialized_components = []
-
-        elif components is not undefined.UNDEFINED:
-            serialized_components = []
-            if components is not None:
-                for comp in components:
-                    component_payload, component_attachments = comp.build()
-                    serialized_components.append(component_payload)
-                    resources.extend(component_attachments)
-
-                    if comp.type in components_.COMPONENT_V2_TYPES:
-                        if flags is undefined.UNDEFINED:
-                            flags = 0
-                        flags |= messages_.MessageFlag.IS_COMPONENTS_V2
+        if components is not undefined.UNDEFINED:
+            serialized_components, component_attachments, flags = special_endpoints_impl.build_message_components(
+                components or (), flags
+            )
+            resources.extend(component_attachments)
 
         serialized_embeds: undefined.UndefinedOr[data_binding.JSONArray] = undefined.UNDEFINED
         if embed is not undefined.UNDEFINED:
