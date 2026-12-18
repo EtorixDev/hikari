@@ -3323,23 +3323,52 @@ class TestCacheImpl:
         assert result.application_id is None
         assert result.interaction_metadata is None
 
-    @pytest.fixture
-    def cached_message(self, cache_impl):
-        mock_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+    @staticmethod
+    def _make_member(user, *, guild_id=snowflakes.Snowflake(5555555)):
+        return guilds.Member(
+            guild_id=guild_id,
+            user=user,
+            nickname=None,
+            role_ids=[],
+            joined_at=datetime.datetime(2020, 7, 15, 23, 30, 59, 501602, tzinfo=datetime.UTC),
+            premium_since=None,
+            is_deaf=False,
+            guild_avatar_decoration=None,
+            guild_avatar_hash=None,
+            guild_banner_hash=None,
+            is_mute=False,
+            is_pending=False,
+            raw_communication_disabled_until=None,
+            guild_flags=guilds.GuildMemberFlags.NONE,
+        )
+
+    @staticmethod
+    def _make_message(
+        app,
+        *,
+        message_id,
+        author,
+        guild_id=snowflakes.Snowflake(5555555),
+        actor=None,
+        member=None,
+        content="hello",
+        user_mentions=undefined.UNDEFINED,
+        referenced_message=None,
+    ):
         return messages.Message(
-            app=cache_impl._app,
-            id=snowflakes.Snowflake(32123124),
+            app=app,
+            id=snowflakes.Snowflake(message_id),
             channel_id=snowflakes.Snowflake(3123123123),
-            guild_id=snowflakes.Snowflake(5555555),
+            guild_id=guild_id,
             channel_type=channels.ChannelType.GUILD_TEXT,
-            author=mock_author,
-            actor=None,
-            member=None,
-            content="hello",
+            author=author,
+            actor=actor,
+            member=member,
+            content=content,
             timestamp=datetime.datetime(2020, 7, 30, 7, 10, 9, 550233, tzinfo=datetime.UTC),
             edited_timestamp=None,
             is_tts=False,
-            user_mentions=undefined.UNDEFINED,
+            user_mentions=user_mentions,
             role_mention_ids=undefined.UNDEFINED,
             channel_mentions=undefined.UNDEFINED,
             mentions_everyone=undefined.UNDEFINED,
@@ -3349,14 +3378,14 @@ class TestCacheImpl:
             reactions=(),
             is_pinned=False,
             webhook_id=None,
-            type=messages.MessageType.DEFAULT,
+            type=messages.MessageType.REPLY if referenced_message else messages.MessageType.DEFAULT,
             activity=None,
             application=None,
             message_reference=None,
             message_snapshots=(),
             flags=messages.MessageFlag.NONE,
             nonce=None,
-            referenced_message=None,
+            referenced_message=referenced_message,
             stickers=(),
             application_id=None,
             components=(),
@@ -3364,17 +3393,242 @@ class TestCacheImpl:
             interaction_metadata=None,
         )
 
-    def test_clear_messages(self, cache_impl, cached_message):
-        cache_impl.set_message(cached_message)
-        cache_impl.set_message(attrs.evolve(cached_message, id=123, referenced_message=cached_message))
+    def test_clear_messages_when_empty(self, cache_impl):
+        assert cache_impl.clear_messages() == cache_utilities.EmptyCacheView()
 
-        cleared = cache_impl.clear_messages()
+    def test_clear_messages(self, cache_impl):
+        guild_id = snowflakes.Snowflake(5555555)
+        standalone_author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        actor_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
+        mentioned_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(333))
+        cached_member_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(444))
 
-        assert set(cleared) == {123, cached_message.id}
-        assert cleared[123].referenced_message.id == cached_message.id
-        assert not cache_impl.get_messages_view()
+        inline_member = self._make_member(standalone_author, guild_id=guild_id)
+        cached_member = self._make_member(cached_member_user, guild_id=guild_id)
+        message_1 = self._make_message(
+            cache_impl._app,
+            message_id=32123100,
+            author=standalone_author,
+            guild_id=guild_id,
+            actor=actor_user,
+            member=inline_member,
+            content="first",
+            user_mentions={mentioned_user.id: mentioned_user},
+        )
+        message_2 = self._make_message(
+            cache_impl._app,
+            message_id=32123101,
+            author=cached_member_user,
+            guild_id=guild_id,
+            member=cached_member,
+            content="second",
+        )
+
+        cache_impl.set_member(cached_member)
+        cache_impl.set_message(message_1)
+        cache_impl.set_message(message_2)
+
+        msg_1_cell = cache_impl._message_entries[message_1.id]
+        msg_2_cell = cache_impl._message_entries[message_2.id]
+        author_cell = cache_impl._user_entries[standalone_author.id]
+        actor_cell = cache_impl._user_entries[actor_user.id]
+        mentioned_cell = cache_impl._user_entries[mentioned_user.id]
+        cached_user_cell = cache_impl._user_entries[cached_member_user.id]
+        inline_member_cell = cache_impl._guild_entries[guild_id].members[standalone_author.id]
+        cached_member_cell = cache_impl._guild_entries[guild_id].members[cached_member_user.id]
+
+        assert author_cell.ref_count == 2
+        assert actor_cell.ref_count == 1
+        assert mentioned_cell.ref_count == 1
+        assert cached_user_cell.ref_count == 2
+        assert inline_member_cell.ref_count == 1
+        assert cached_member_cell.ref_count == 1
+
+        result = cache_impl.clear_messages()
+
+        assert set(result.keys()) == {message_1.id, message_2.id}
+        assert result[message_1.id].id == message_1.id
+        assert result[message_2.id].id == message_2.id
+        assert cache_impl._message_entries == {}
+        assert cache_impl._referenced_messages == {}
+
+        assert cache_impl.get_user(standalone_author.id) is None
+        assert cache_impl.get_user(actor_user.id) is None
+        assert cache_impl.get_user(mentioned_user.id) is None
+        assert cache_impl.get_member(guild_id, standalone_author.id) is None
+
+        assert cache_impl.get_member(guild_id, cached_member_user.id) is not None
+        assert cache_impl.get_user(cached_member_user.id) == cached_member_user
+        assert cached_member_cell.ref_count == 0
+        assert cached_user_cell.ref_count == 1
+
+        for cell in (
+            msg_1_cell,
+            msg_2_cell,
+            author_cell,
+            actor_cell,
+            mentioned_cell,
+            cached_user_cell,
+            inline_member_cell,
+            cached_member_cell,
+        ):
+            assert cell.ref_count >= 0
+
+        assert cache_impl.delete_member(guild_id, cached_member_user.id) is not None
+        assert cache_impl.get_member(guild_id, cached_member_user.id) is None
+        assert cache_impl.get_user(cached_member_user.id) is None
+        assert cached_user_cell.ref_count == 0
+
+    @pytest.mark.parametrize("promote_parent", [False, True])
+    def test_clear_messages_with_reply_chain_in_message_entries(self, cache_impl, promote_parent):
+        guild_id = snowflakes.Snowflake(5555555)
+        cached_member_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        user_2 = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
+        user_3 = mock.MagicMock(users.User, id=snowflakes.Snowflake(333))
+        mentioned_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(444))
+
+        cached_member = self._make_member(cached_member_user, guild_id=guild_id)
+        msg_1 = self._make_message(
+            cache_impl._app, message_id=32123201, author=cached_member_user, guild_id=guild_id, member=cached_member
+        )
+        msg_2 = self._make_message(
+            cache_impl._app, message_id=32123202, author=user_2, guild_id=guild_id, referenced_message=msg_1
+        )
+        msg_3 = self._make_message(
+            cache_impl._app,
+            message_id=32123203,
+            author=user_3,
+            guild_id=guild_id,
+            user_mentions={mentioned_user.id: mentioned_user},
+            referenced_message=msg_2,
+        )
+
+        cache_impl.set_member(cached_member)
+        cache_impl.set_message(msg_1)
+        cache_impl.set_message(msg_2)
+        cache_impl.set_message(msg_3)
+
+        if promote_parent:
+            cache_impl.delete_message(msg_1.id)
+            cache_impl.set_message(msg_1)
+
+        assert set(cache_impl._message_entries.keys()) == {msg_1.id, msg_2.id, msg_3.id}
+        assert cache_impl._referenced_messages == {}
+
+        msg_1_cell = cache_impl._message_entries[msg_1.id]
+        msg_2_cell = cache_impl._message_entries[msg_2.id]
+        msg_3_cell = cache_impl._message_entries[msg_3.id]
+        member_cell = cache_impl._guild_entries[guild_id].members[cached_member_user.id]
+        user_1_cell = cache_impl._user_entries[cached_member_user.id]
+        user_2_cell = cache_impl._user_entries[user_2.id]
+        user_3_cell = cache_impl._user_entries[user_3.id]
+        mentioned_cell = cache_impl._user_entries[mentioned_user.id]
+
+        result = cache_impl.clear_messages()
+
+        assert set(result.keys()) == {msg_1.id, msg_2.id, msg_3.id}
+        assert result[msg_1.id].id == msg_1.id
+        assert result[msg_2.id].id == msg_2.id
+        assert result[msg_3.id].id == msg_3.id
+        assert result[msg_3.id].referenced_message.id == msg_2.id
+        assert cache_impl._message_entries == {}
+        assert cache_impl._referenced_messages == {}
+
+        assert msg_1_cell.ref_count == 0
+        assert msg_2_cell.ref_count == 0
+        assert msg_3_cell.ref_count == 0
+        assert member_cell.ref_count == 0
+        assert user_1_cell.ref_count == 1
+        assert user_2_cell.ref_count == 0
+        assert user_3_cell.ref_count == 0
+        assert mentioned_cell.ref_count == 0
+
+        assert cache_impl.get_user(cached_member_user.id) == cached_member_user
+        assert cache_impl.get_user(user_2.id) is None
+        assert cache_impl.get_user(user_3.id) is None
+        assert cache_impl.get_user(mentioned_user.id) is None
+
+        assert cache_impl.delete_member(guild_id, cached_member_user.id) is not None
+        assert cache_impl.get_member(guild_id, cached_member_user.id) is None
+        assert cache_impl.get_user(cached_member_user.id) is None
+        assert user_1_cell.ref_count == 0
         assert not cache_impl.get_guild_record_ids()
-        assert cache_impl.get_user(cached_message.author.id) is None
+
+    def test_clear_messages_with_reply_chain_parent_in_referenced_messages(self, app_impl):
+        cache_impl = cache_impl_.CacheImpl(app=app_impl, settings=config.CacheSettings(max_messages=1))
+        guild_id = snowflakes.Snowflake(5555555)
+        cached_member_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        user_2 = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
+        user_3 = mock.MagicMock(users.User, id=snowflakes.Snowflake(333))
+        mentioned_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(444))
+
+        cached_member = self._make_member(cached_member_user, guild_id=guild_id)
+        msg_1 = self._make_message(
+            app_impl, message_id=32123301, author=cached_member_user, guild_id=guild_id, member=cached_member
+        )
+        msg_2 = self._make_message(
+            app_impl, message_id=32123302, author=user_2, guild_id=guild_id, referenced_message=msg_1
+        )
+        msg_3 = self._make_message(
+            app_impl,
+            message_id=32123303,
+            author=user_3,
+            guild_id=guild_id,
+            user_mentions={mentioned_user.id: mentioned_user},
+            referenced_message=msg_2,
+        )
+
+        cache_impl.set_member(cached_member)
+        cache_impl.set_message(msg_1)
+        cache_impl.set_message(msg_2)
+        cache_impl.set_message(msg_3)
+
+        assert set(cache_impl._message_entries.keys()) == {msg_3.id}
+        assert set(cache_impl._referenced_messages.keys()) == {msg_1.id, msg_2.id}
+
+        msg_1_cell = cache_impl._referenced_messages[msg_1.id]
+        msg_2_cell = cache_impl._referenced_messages[msg_2.id]
+        msg_3_cell = cache_impl._message_entries[msg_3.id]
+        member_cell = cache_impl._guild_entries[guild_id].members[cached_member_user.id]
+        user_1_cell = cache_impl._user_entries[cached_member_user.id]
+        user_2_cell = cache_impl._user_entries[user_2.id]
+        user_3_cell = cache_impl._user_entries[user_3.id]
+        mentioned_cell = cache_impl._user_entries[mentioned_user.id]
+
+        result = cache_impl.clear_messages()
+
+        assert set(result.keys()) == {msg_1.id, msg_2.id, msg_3.id}
+        assert result[msg_1.id].id == msg_1.id
+        assert result[msg_2.id].id == msg_2.id
+        assert result[msg_3.id].id == msg_3.id
+        assert result[msg_3.id].referenced_message.id == msg_2.id
+        assert cache_impl._message_entries == {}
+        assert cache_impl._referenced_messages == {}
+
+        assert msg_1_cell.ref_count == 0
+        assert msg_2_cell.ref_count == 0
+        assert msg_3_cell.ref_count == 0
+        assert member_cell.ref_count == 0
+        assert user_1_cell.ref_count == 1
+        assert user_2_cell.ref_count == 0
+        assert user_3_cell.ref_count == 0
+        assert mentioned_cell.ref_count == 0
+
+        assert cache_impl.get_user(cached_member_user.id) == cached_member_user
+        assert cache_impl.get_user(user_2.id) is None
+        assert cache_impl.get_user(user_3.id) is None
+        assert cache_impl.get_user(mentioned_user.id) is None
+
+        assert cache_impl.delete_member(guild_id, cached_member_user.id) is not None
+        assert cache_impl.get_member(guild_id, cached_member_user.id) is None
+        assert cache_impl.get_user(cached_member_user.id) is None
+        assert user_1_cell.ref_count == 0
+        assert not cache_impl.get_guild_record_ids()
+
+    @pytest.fixture
+    def cached_message(self, cache_impl):
+        author = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        return self._make_message(cache_impl._app, message_id=32123124, author=author)
 
     def test_clear_messages_for_guild_includes_referenced_messages_and_preserves_dms(self, cached_message):
         cache = cache_impl_.CacheImpl(mock.Mock(), config.CacheSettings(max_messages=2))
@@ -3469,6 +3723,96 @@ class TestCacheImpl:
         cache_impl._build_message.assert_has_calls(
             [mock.call(mock_message_data_1), mock.call(mock_message_data_2), mock.call(mock_message_data_3)]
         )
+
+    def test_set_message(self, cache_impl):
+        author, actor, mentioned, parent_author = (
+            mock.MagicMock(users.User, id=snowflakes.Snowflake(i)) for i in range(111, 115)
+        )
+        member = self._make_member(author)
+        parent = self._make_message(cache_impl._app, message_id=32123119, author=parent_author)
+        cache_impl.set_message(parent)
+        message = self._make_message(
+            cache_impl._app,
+            message_id=32123120,
+            author=author,
+            actor=actor,
+            member=member,
+            user_mentions={mentioned.id: mentioned},
+            referenced_message=attrs.evolve(parent, content="updated"),
+        )
+
+        cache_impl.set_message(message)
+
+        entry = cache_impl._message_entries[message.id].object
+        assert entry.author is cache_impl._user_entries[author.id]
+        assert entry.actor is cache_impl._user_entries[actor.id]
+        assert entry.member is cache_impl._guild_entries[member.guild_id].members[author.id]
+        assert entry.referenced_message is cache_impl._message_entries[parent.id]
+        assert entry.referenced_message.object.content == "updated"
+        assert entry.user_mentions == {mentioned.id: cache_impl._user_entries[mentioned.id]}
+        assert entry.author.ref_count == 2
+        assert entry.actor.ref_count == 1
+        assert entry.member.ref_count == 1
+        assert entry.referenced_message.ref_count == 1
+        assert entry.user_mentions[mentioned.id].ref_count == 1
+
+    @pytest.mark.parametrize("promote", [True, False])
+    def test_set_message_preserves_ref_counts_for_pre_cached_message(self, cache_impl, cached_message, promote):
+        cache_impl.set_message(cached_message)
+        existing = cache_impl._message_entries[cached_message.id]
+        if promote:
+            cache_impl.set_message(attrs.evolve(cached_message, id=123, referenced_message=cached_message))
+            cache_impl.delete_message(cached_message.id)
+            assert cache_impl._referenced_messages[cached_message.id] is existing
+
+        author = cache_impl._user_entries[cached_message.author.id]
+        before = author.ref_count
+
+        cache_impl.set_message(attrs.evolve(cached_message, content="updated"))
+
+        assert cache_impl._user_entries[cached_message.author.id] is author
+        assert author.ref_count == before
+        assert cache_impl._message_entries[cached_message.id] is existing
+        assert cached_message.id not in cache_impl._referenced_messages
+        assert existing.object.content == "updated"
+
+    def test_delete_message_retains_cached_member_user(self, cache_impl):
+        guild_id = snowflakes.Snowflake(5555555)
+        mock_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        member = self._make_member(mock_user, guild_id=guild_id)
+        message = self._make_message(cache_impl._app, message_id=32123125, author=mock_user, guild_id=guild_id)
+
+        cache_impl.set_member(member)
+        assert cache_impl._user_entries[mock_user.id].ref_count == 1
+
+        cache_impl.set_message(message)
+        assert cache_impl._user_entries[mock_user.id].ref_count == 2
+
+        cache_impl.delete_message(message.id)
+        assert cache_impl.get_user(mock_user.id) == mock_user
+        assert cache_impl._user_entries[mock_user.id].ref_count == 1
+
+        cache_impl.delete_member(guild_id, mock_user.id)
+        assert cache_impl.get_user(mock_user.id) is None
+
+    def test_message_eviction_retains_cached_member_user(self, app_impl):
+        cache_impl = cache_impl_.CacheImpl(app=app_impl, settings=config.CacheSettings(max_messages=1))
+        guild_id = snowflakes.Snowflake(5555555)
+        mock_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(111))
+        mock_other_user = mock.MagicMock(users.User, id=snowflakes.Snowflake(222))
+        member = self._make_member(mock_user, guild_id=guild_id)
+        message_1 = self._make_message(app_impl, message_id=32123126, author=mock_user, guild_id=guild_id)
+        message_2 = self._make_message(app_impl, message_id=32123127, author=mock_other_user, guild_id=guild_id)
+
+        cache_impl.set_member(member)
+        cache_impl.set_message(message_1)
+        assert cache_impl._user_entries[mock_user.id].ref_count == 2
+
+        cache_impl.set_message(message_2)
+
+        assert cache_impl.get_message(message_1.id) is None
+        assert cache_impl.get_user(mock_user.id) == mock_user
+        assert cache_impl._user_entries[mock_user.id].ref_count == 1
 
     def test_set_message_releases_replaced_references(self, cache_impl, cached_message):
         cache_impl.set_message(cached_message)
