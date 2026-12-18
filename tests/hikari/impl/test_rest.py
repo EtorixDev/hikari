@@ -62,6 +62,7 @@ from hikari.impl import entity_factory
 from hikari.impl import rate_limits
 from hikari.impl import rest
 from hikari.impl import special_endpoints
+from hikari.interactions import base_interactions
 from hikari.internal import data_binding
 from hikari.internal import mentions
 from hikari.internal import net
@@ -2009,16 +2010,6 @@ class TestRESTClientImpl:
 
         assert payload["components"][0]["accessory"]["media"] == {"url": url}
         assert "attachments" not in payload
-        assert form is None
-
-    def test__build_message_payload_with_explicit_empty_attachments_on_edit(self, rest_client):
-        gallery = special_endpoints.MediaGalleryComponentBuilder().add_media_gallery_item(
-            "https://example.com/image.png"
-        )
-
-        payload, form = rest_client._build_message_payload(component=gallery, attachments=[], edit=True)
-
-        assert payload["attachments"] == []
         assert form is None
 
     def test__build_message_payload_with_mixed_components(self, rest_client):
@@ -7319,6 +7310,20 @@ class TestRESTClientImplAsync:
         assert result is rest_client._entity_factory.deserialize_message.return_value
         rest_client._entity_factory.deserialize_message.assert_called_once_with(rest_client._request.return_value)
         rest_client._request.assert_awaited_once_with(expected_route, auth=None)
+
+    @pytest.mark.parametrize("attachments", [undefined.UNDEFINED, []])
+    async def test_create_interaction_response_with_linked_media_on_update(self, rest_client, attachments):
+        rest_client._request = mock.AsyncMock(return_value={"interaction": "callback"})
+        gallery = special_endpoints.MediaGalleryComponentBuilder().add_media_gallery_item(
+            "https://example.com/image.png"
+        )
+
+        await rest_client.create_interaction_response(
+            432, "token", base_interactions.ResponseType.MESSAGE_UPDATE, component=gallery, attachments=attachments
+        )
+
+        data = rest_client._request.await_args.kwargs["json"]["data"]
+        assert data.get("attachments", undefined.UNDEFINED) == attachments
 
     async def test_create_interaction_response_when_form(self, rest_client):
         attachment_obj = object()
