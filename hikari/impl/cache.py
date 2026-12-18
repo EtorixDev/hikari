@@ -1876,10 +1876,17 @@ class CacheImpl(cache.MutableCache):
 
     @typing_extensions.override
     def clear_messages(self) -> cache.CacheView[snowflakes.Snowflake, messages.Message]:
-        if not self._is_cache_enabled_for(config_api.CacheComponents.MESSAGES):
+        if not self._is_cache_enabled_for(config_api.CacheComponents.MESSAGES) or not self._message_entries:
             return cache_utility.EmptyCacheView()
 
-        return self._clear_messages((*self._message_entries, *self._referenced_messages))
+        cached_messages = self._message_entries.freeze()
+        referenced_messages = self._referenced_messages.freeze()
+
+        for message_id in cached_messages:
+            self._on_message_expire(self._message_entries.pop(message_id))
+
+        cached_messages.update(referenced_messages)
+        return cache_utility.CacheMappingView(cached_messages, builder=self._build_message)  # type: ignore[type-var]
 
     @typing_extensions.override
     def clear_messages_for_guild(
