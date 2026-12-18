@@ -1496,6 +1496,23 @@ class TestInteractionMessageBuilder:
         assert result == {"type": base_interactions.ResponseType.MESSAGE_UPDATE, "data": {}}
         assert attachments == []
 
+    def test_build_uploads_local_components_and_explicit_attachments_only(self):
+        url = "https://example.com/preview.png"
+        thumbnail = special_endpoints.ThumbnailComponentBuilder(media=url, size=components.ThumbnailSize.SMALL)
+        section = special_endpoints.SectionComponentBuilder(accessory=thumbnail).add_text_display("Preview")
+        item = special_endpoints.CollapsibleItemBuilder(label="Report").add_component(section)
+        item.add_component(special_endpoints.FileComponentBuilder(file="report.txt"))
+        builder = special_endpoints.InteractionMessageBuilder(base_interactions.ResponseType.MESSAGE_CREATE)
+        builder.add_component(special_endpoints.CollapsibleComponentBuilder().add_item(item))
+        attachment = files.URL("https://example.com/source.csv")
+        builder.add_attachment(attachment)
+
+        payload, uploads = builder.build(mock.Mock())
+
+        children = payload["data"]["components"][0]["items"][0]["components"]
+        assert children[0]["accessory"]["media"] == {"url": url}
+        assert uploads == [attachment, files.ensure_resource("report.txt")]
+
     def test_build_handles_attachments(self):
         mock_entity_factory = mock.Mock()
         mock_message_attachment = mock.Mock(messages.Attachment, id=123, filename="testing")

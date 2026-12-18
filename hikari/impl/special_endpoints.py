@@ -1450,7 +1450,9 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
         flags = self.flags
         if self._components:
             components, component_attachments, flags = build_message_components(self._components, flags)
-            final_attachments.extend(component_attachments)
+            final_attachments.extend(
+                resource for resource in component_attachments if not isinstance(resource, files.WebResource)
+            )
 
             data["components"] = components
         elif self._components is None:

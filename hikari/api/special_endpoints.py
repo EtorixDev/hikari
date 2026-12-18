@@ -2266,6 +2266,10 @@ class OverflowMenuGroupBuilder(abc.ABC):
 class OverflowMenuComponentBuilder(ComponentBuilder, abc.ABC):
     """An overflow menu in a message action row or section accessory.
 
+    An overflow menu enables Components V2. When converting an existing
+    message, clear any legacy fields in the same edit. This example moves
+    the prompt into a text display and clears the old content and embeds.
+
     Examples
     --------
     ```py
@@ -2275,6 +2279,8 @@ class OverflowMenuComponentBuilder(ComponentBuilder, abc.ABC):
     )
     menu = hikari.impl.OverflowMenuComponentBuilder().add_group(group)
     row = hikari.impl.MessageActionRowBuilder().add_component(menu)
+    prompt = hikari.impl.TextDisplayComponentBuilder(content="Choose an action")
+    await message.edit(content=None, embeds=[], components=[prompt, row])
     ```
     """
 
