@@ -5654,6 +5654,31 @@ class TestEntityFactoryImpl:
         assert short_text_input.type == component_models.ComponentType.TEXT_INPUT
         assert short_text_input.custom_id == "name"
 
+    @pytest.mark.parametrize("value", [0, 0xFFFFFF, None])
+    def test_deserialize_modal_interaction_with_color_picker(
+        self, entity_factory_impl, modal_interaction_payload, value
+    ):
+        modal_interaction_payload["data"]["components"] = [
+            {"type": 18, "id": 1, "component": {"type": 28, "id": 2, "custom_id": "accent_color", "value": value}}
+        ]
+
+        interaction = entity_factory_impl.deserialize_modal_interaction(modal_interaction_payload)
+
+        (label,) = interaction.components
+        assert isinstance(label, modals.ModalLabelComponent)
+        assert label.id == 1
+        color_picker = interaction.get_input("accent_color")
+        assert color_picker is label.component
+        assert isinstance(color_picker, modals.ModalColorPickerComponent)
+        assert color_picker.type is component_models.ComponentType.COLOR_PICKER
+        assert color_picker.id == 2
+        assert color_picker.custom_id == "accent_color"
+        if value is None:
+            assert color_picker.value is None
+        else:
+            assert isinstance(color_picker.value, color_models.Color)
+            assert color_picker.value == value
+
     def test_deserialize_modal_interaction_with_resolved_selects(
         self, entity_factory_impl, modal_interaction_payload, interaction_resolved_data_payload
     ):
@@ -6811,6 +6836,7 @@ class TestEntityFactoryImpl:
             (4, "value", ""),
             (21, "value", None),
             (23, "is_checked", False),
+            (28, "value", None),
             (3, "values", []),
             (5, "values", []),
             (19, "values", []),

@@ -3516,7 +3516,9 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
 
         return components
 
-    def _deserialize_modal_input(self, payload: data_binding.JSONObject) -> modals.ModalLabelComponentTypesT | None:
+    def _deserialize_modal_input(  # noqa: PLR0911
+        self, payload: data_binding.JSONObject
+    ) -> modals.ModalLabelComponentTypesT | None:
         component_type = component_models.ComponentType(payload["type"])
         if component_type == component_models.ComponentType.TEXT_INPUT:
             return self._deserialize_text_input(payload)
@@ -3532,6 +3534,15 @@ class EntityFactoryImpl(entity_factory.EntityFactory):
                 id=payload["id"],
                 custom_id=payload["custom_id"],
                 is_checked=bool(payload.get("value")),
+            )
+
+        if component_type == component_models.ComponentType.COLOR_PICKER:
+            value = payload.get("value")
+            return modals.ModalColorPickerComponent(
+                type=component_type,
+                id=payload["id"],
+                custom_id=payload["custom_id"],
+                value=color_models.Color(value) if value is not None else None,
             )
 
         values: typing.Sequence[str] = payload.get("values") or []
