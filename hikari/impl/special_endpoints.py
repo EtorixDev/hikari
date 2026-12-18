@@ -36,6 +36,7 @@ __all__: typing.Sequence[str] = (
     "ChannelSelectMenuBuilder",
     "CheckboxBuilder",
     "CheckboxGroupBuilder",
+    "ColorPickerBuilder",
     "CommandBuilder",
     "ContainerComponentBuilder",
     "ContextMenuCommandBuilder",
@@ -78,6 +79,7 @@ import attrs
 
 from hikari import auto_mod
 from hikari import channels
+from hikari import colors
 from hikari import commands
 from hikari import components as component_models
 from hikari import emojis
@@ -109,7 +111,6 @@ if typing.TYPE_CHECKING:
 
     from hikari import applications
     from hikari import audit_logs
-    from hikari import colors
     from hikari import embeds as embeds_
     from hikari import guilds
     from hikari import permissions as permissions_
@@ -3075,6 +3076,70 @@ class CheckboxBuilder(special_endpoints.CheckboxBuilder):
         payload["custom_id"] = self._custom_id
         payload.put("id", self._id)
         payload.put("default", self._is_default)
+        return payload, ()
+
+
+@attrs.define(kw_only=True, weakref_slot=False)
+class ColorPickerBuilder(special_endpoints.ColorPickerBuilder):
+    """Standard implementation of [`hikari.api.special_endpoints.ColorPickerBuilder`][]."""
+
+    _custom_id: str = attrs.field(alias="custom_id")
+    _id: undefined.UndefinedOr[int] = attrs.field(alias="id", default=undefined.UNDEFINED)
+    _is_required: undefined.UndefinedOr[bool] = attrs.field(alias="is_required", default=undefined.UNDEFINED)
+    _default_color: undefined.UndefinedOr[colors.Colorish] = attrs.field(
+        alias="default_color", default=undefined.UNDEFINED
+    )
+
+    @property
+    @typing_extensions.override
+    def type(self) -> typing.Literal[component_models.ComponentType.COLOR_PICKER]:
+        return component_models.ComponentType.COLOR_PICKER
+
+    @property
+    @typing_extensions.override
+    def id(self) -> undefined.UndefinedOr[int]:
+        return self._id
+
+    @property
+    @typing_extensions.override
+    def custom_id(self) -> str:
+        return self._custom_id
+
+    @property
+    @typing_extensions.override
+    def is_required(self) -> undefined.UndefinedOr[bool]:
+        return self._is_required
+
+    @property
+    @typing_extensions.override
+    def default_color(self) -> undefined.UndefinedOr[colors.Colorish]:
+        return self._default_color
+
+    @typing_extensions.override
+    def set_custom_id(self, custom_id: str, /) -> Self:
+        self._custom_id = custom_id
+        return self
+
+    @typing_extensions.override
+    def set_is_required(self, state: undefined.UndefinedOr[bool], /) -> Self:
+        self._is_required = state
+        return self
+
+    @typing_extensions.override
+    def set_default_color(self, color: undefined.UndefinedOr[colors.Colorish], /) -> Self:
+        self._default_color = color
+        return self
+
+    @typing_extensions.override
+    def build(
+        self,
+    ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
+        payload = data_binding.JSONObjectBuilder()
+        payload["type"] = self.type
+        payload["custom_id"] = self._custom_id
+        payload.put("id", self._id)
+        payload.put("required", self._is_required)
+        payload.put("default", self._default_color, conversion=colors.Color.of)
         return payload, ()
 
 

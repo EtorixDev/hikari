@@ -3206,6 +3206,39 @@ class TestCheckboxBuilder:
         assert attachments == ()
 
 
+class TestColorPickerBuilder:
+    def test_build_in_label(self):
+        picker = special_endpoints.ColorPickerBuilder(id=23, custom_id="color")
+        assert picker.set_custom_id("accent_color").set_default_color("#000000").set_is_required(False) is picker
+
+        label = special_endpoints.LabelComponentBuilder(label="Accent color", component=picker, id=22)
+        payload, attachments = label.build()
+
+        assert picker.id == 23
+        assert picker.custom_id == "accent_color"
+        assert picker.default_color == "#000000"
+        assert picker.is_required is False
+        assert payload == {
+            "type": 18,
+            "id": 22,
+            "label": "Accent color",
+            "component": {"type": 28, "id": 23, "custom_id": "accent_color", "required": False, "default": 0},
+        }
+        assert attachments == ()
+
+    def test_build_with_omitted_fields(self):
+        picker = special_endpoints.ColorPickerBuilder(custom_id="color")
+
+        assert picker.build() == ({"type": 28, "custom_id": "color"}, ())
+
+    @pytest.mark.parametrize("color", [-1, 0x1000000])
+    def test_build_with_out_of_range_default_color(self, color):
+        picker = special_endpoints.ColorPickerBuilder(custom_id="color", default_color=color)
+
+        with pytest.raises(ValueError):
+            picker.build()
+
+
 class TestPollBuilder:
     def test_add_answer(self):
         poll_builder = special_endpoints.PollBuilder(question_text="A cool question", allow_multiselect=False)

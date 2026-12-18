@@ -164,6 +164,9 @@ class ComponentType(int, enums.Enum):
     CHECKBOX = 23
     """A single checkbox within a modal label."""
 
+    COLOR_PICKER = 28
+    """A color picker within a modal label."""
+
 
 @typing.final
 class ButtonStyle(int, enums.Enum):

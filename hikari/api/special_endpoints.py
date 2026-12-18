@@ -39,6 +39,7 @@ __all__: typing.Sequence[str] = (
     "ChannelSelectMenuBuilder",
     "CheckboxBuilder",
     "CheckboxGroupBuilder",
+    "ColorPickerBuilder",
     "CommandBuilder",
     "ComponentBuilder",
     "ContainerComponentBuilder",
@@ -2572,7 +2573,7 @@ class LabelComponentBuilder(ComponentBuilder, abc.ABC):
     @property
     @abc.abstractmethod
     def component(self) -> LabelBuilderComponentsT:
-        """Text input, select menu, file upload, radio group, checkbox group, or checkbox."""
+        """The input component within this label."""
 
     @abc.abstractmethod
     def set_label(self, label: str, /) -> Self:
@@ -2823,6 +2824,48 @@ class CheckboxBuilder(ComponentBuilder, abc.ABC):
     @abc.abstractmethod
     def set_is_default(self, state: undefined.UndefinedOr[bool], /) -> Self:
         """Set whether the checkbox is initially checked."""
+
+
+class ColorPickerBuilder(ComponentBuilder, abc.ABC):
+    """Builder for a color picker inside a modal label."""
+
+    __slots__: typing.Sequence[str] = ()
+
+    @property
+    @abc.abstractmethod
+    @typing_extensions.override
+    def type(self) -> typing.Literal[components_.ComponentType.COLOR_PICKER]:
+        """Type of this component."""
+
+    @property
+    @abc.abstractmethod
+    def custom_id(self) -> str:
+        """Identifier for this color picker in the modal submission."""
+
+    @property
+    @abc.abstractmethod
+    def is_required(self) -> undefined.UndefinedOr[bool]:
+        """Whether a color must be selected to submit the modal.
+
+        When undefined, Discord requires a color by default.
+        """
+
+    @property
+    @abc.abstractmethod
+    def default_color(self) -> undefined.UndefinedOr[colors.Colorish]:
+        """The color initially selected when the modal opens."""
+
+    @abc.abstractmethod
+    def set_custom_id(self, custom_id: str, /) -> Self:
+        """Set the identifier for this color picker."""
+
+    @abc.abstractmethod
+    def set_is_required(self, state: undefined.UndefinedOr[bool], /) -> Self:
+        """Set whether a color is required."""
+
+    @abc.abstractmethod
+    def set_default_color(self, color: undefined.UndefinedOr[colors.Colorish], /) -> Self:
+        """Set the initial color, or pass [`hikari.undefined.UNDEFINED`][] to omit it."""
 
 
 class SectionComponentBuilder(ComponentBuilder, abc.ABC):
@@ -3336,6 +3379,7 @@ if typing.TYPE_CHECKING:
         | RadioGroupBuilder
         | CheckboxGroupBuilder
         | CheckboxBuilder
+        | ColorPickerBuilder
     )
 
     ContainerBuilderComponentsT = (

@@ -31,6 +31,7 @@ __all__: typing.Sequence[str] = (
     "ModalChannelSelectMenuComponent",
     "ModalCheckboxComponent",
     "ModalCheckboxGroupComponent",
+    "ModalColorPickerComponent",
     "ModalFileUploadComponent",
     "ModalLabelComponent",
     "ModalLabelComponentTypesT",
@@ -52,6 +53,9 @@ import attrs
 from hikari import components
 from hikari import snowflakes
 from hikari.components import TextInputComponent as ModalTextInputComponent
+
+if typing.TYPE_CHECKING:
+    from hikari import colors
 
 SelectValueT = typing.TypeVar("SelectValueT", str, snowflakes.Snowflake)
 
@@ -140,6 +144,17 @@ class ModalCheckboxComponent(components.PartialComponent):
     """Whether the checkbox was checked."""
 
 
+@attrs.define(kw_only=True, weakref_slot=False)
+class ModalColorPickerComponent(components.PartialComponent):
+    """A submitted color picker."""
+
+    custom_id: str = attrs.field()
+    """The developer-defined identifier for this color picker."""
+
+    value: colors.Color | None = attrs.field()
+    """The selected color, or [`None`][] if no color was selected."""
+
+
 ModalLabelComponentTypesT = (
     ModalTextInputComponent
     | ModalTextSelectMenuComponent
@@ -151,6 +166,7 @@ ModalLabelComponentTypesT = (
     | ModalRadioGroupComponent
     | ModalCheckboxGroupComponent
     | ModalCheckboxComponent
+    | ModalColorPickerComponent
 )
 """Types of inputs that a modal label can contain."""
 
