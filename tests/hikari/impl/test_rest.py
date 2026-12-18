@@ -1993,6 +1993,24 @@ class TestRESTClientImpl:
 
         assert payload["flags"] == message_models.MessageFlag.IS_COMPONENTS_V2
 
+    @pytest.mark.parametrize("source", ["url", "component", "embed"])
+    def test__build_message_payload_resizing_linked_thumbnail_preserves_attachments(self, rest_client, source):
+        url = "https://example.com/image.png"
+        media = url
+        if source == "component":
+            media = entity_factory.EntityFactoryImpl(mock.Mock())._deserialize_media({"url": url})
+        elif source == "embed":
+            media = embeds.Embed().set_thumbnail(url).thumbnail
+
+        thumbnail = special_endpoints.ThumbnailComponentBuilder(media=media, size=components.ThumbnailSize.SMALL)
+        section = special_endpoints.SectionComponentBuilder(accessory=thumbnail).add_text_display("Preview")
+
+        payload, form = rest_client._build_message_payload(component=section, edit=True)
+
+        assert payload["components"][0]["accessory"]["media"] == {"url": url}
+        assert "attachments" not in payload
+        assert form is None
+
     def test__build_message_payload_with_mixed_components(self, rest_client):
         component_1 = mock.Mock(type=components.ComponentType.ACTION_ROW, build=mock.Mock(return_value=({}, ())))
         component_2 = mock.Mock(type=components.ComponentType.CONTAINER, build=mock.Mock(return_value=({}, ())))

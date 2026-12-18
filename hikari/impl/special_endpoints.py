@@ -87,6 +87,7 @@ from hikari import channels
 from hikari import colors
 from hikari import commands
 from hikari import components as component_models
+from hikari import embeds as embeds_
 from hikari import emojis
 from hikari import errors
 from hikari import files
@@ -116,7 +117,6 @@ if typing.TYPE_CHECKING:
 
     from hikari import applications
     from hikari import audit_logs
-    from hikari import embeds as embeds_
     from hikari import guilds
     from hikari import permissions as permissions_
     from hikari import scheduled_events
@@ -1203,7 +1203,14 @@ def build_message_components(
     for component in components:
         payload, resources = component.build()
         payloads.append(payload)
-        attachments.extend(resources)
+
+        # Linked media is already in the payload. Only local resources need an upload.
+        for resource in resources:
+            upload = resource
+            while isinstance(upload, (component_models.MediaResource, embeds_.EmbedResource)):
+                upload = upload.resource
+            if not isinstance(upload, files.WebResource):
+                attachments.append(upload)
 
         # A row requires V2 when it contains an overflow menu, even alongside legacy buttons.
         if component.type in component_models.COMPONENT_V2_TYPES or (
@@ -1450,9 +1457,7 @@ class InteractionMessageBuilder(special_endpoints.InteractionMessageBuilder):
         flags = self.flags
         if self._components:
             components, component_attachments, flags = build_message_components(self._components, flags)
-            final_attachments.extend(
-                resource for resource in component_attachments if not isinstance(resource, files.WebResource)
-            )
+            final_attachments.extend(component_attachments)
 
             data["components"] = components
         elif self._components is None:
