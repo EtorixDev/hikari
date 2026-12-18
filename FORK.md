@@ -19,7 +19,7 @@
 | Guild Cache Recovery | [`bugfix/guild-create-cache`](https://github.com/EtorixDev/hikari/tree/bugfix/guild-create-cache) | Refreshes guild metadata and clears stale entries when a guild returns with empty collections. Preserves cached stickers when Discord omits the list. |
 | Typing Indicator Cleanup | [`bugfix/typing-indicator-cleanup`](https://github.com/EtorixDev/hikari/tree/bugfix/typing-indicator-cleanup) | Refreshes the typing indicator after the current request finishes and waits for background cleanup before propagating errors or cancellation. |
 | Rate Limit Cancellation | [`bugfix/rate-limit-cancellation`](https://github.com/EtorixDev/hikari/tree/bugfix/rate-limit-cancellation) | Skips cancelled waiters in rate-limit queues and releases the REST bucket slot when a request fails to acquire it. |
-| WebReader | [`bugfix/web-reader`](https://github.com/EtorixDev/hikari/tree/bugfix/web-reader) | Uses the HTTP content type for `WebReader.mimetype`. Exits only successfully entered request contexts and closes the session even if entry or cleanup fails. |
+| WebReader | [`bugfix/web-reader`](https://github.com/EtorixDev/hikari/tree/bugfix/web-reader) | Uses `Content-Type` when present and lets `data_uri()` infer the MIME type when absent. Raises `HTTPError` on connection failures and timeouts while opening a stream. Closes the session on errors and cancellation. |
 
 ## Maintenance
 
