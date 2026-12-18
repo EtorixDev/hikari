@@ -1603,7 +1603,7 @@ class RESTClientImpl(rest_api.RESTClient):
 
             body.put("attachments", attachments_payload)
 
-        elif attachment is None or attachments is None:
+        elif attachment is None or attachments is None or (edit and attachments is not undefined.UNDEFINED):
             body.put("attachments", [])
 
         return body, form_builder

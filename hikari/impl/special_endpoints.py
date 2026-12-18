@@ -1184,14 +1184,7 @@ def build_message_components(
     for component in components:
         payload, resources = component.build()
         payloads.append(payload)
-
-        # Linked media is already in the payload. Only local resources need an upload.
-        for resource in resources:
-            upload = resource
-            while isinstance(upload, (component_models.MediaResource, embeds_.EmbedResource)):
-                upload = upload.resource
-            if not isinstance(upload, files.WebResource):
-                attachments.append(upload)
+        attachments.extend(resources)
 
         # A row requires V2 when it contains an overflow menu, even alongside legacy buttons.
         if component.type in component_models.COMPONENT_V2_TYPES or (
@@ -2932,8 +2925,15 @@ class ModalActionRowBuilder(special_endpoints.ModalActionRowBuilder):
         return payload, attachments
 
 
-def _build_media_resource(resource: files.Resource[files.AsyncReader]) -> dict[str, typing.Any]:
-    return {"url": resource.url}
+def _build_media_resource(
+    media: files.Resourceish,
+) -> tuple[dict[str, str], tuple[files.Resource[files.AsyncReader], ...]]:
+    resource = files.ensure_resource(media)
+    while isinstance(resource, (component_models.MediaResource, embeds_.EmbedResource)):
+        resource = resource.resource
+
+    # Thumbnails and gallery items can link to remote media directly.
+    return {"url": resource.url}, () if isinstance(resource, files.WebResource) else (resource,)
 
 
 @attrs.define(kw_only=True, weakref_slot=False)
@@ -3080,18 +3080,16 @@ class ThumbnailComponentBuilder(special_endpoints.ThumbnailComponentBuilder):
     def build(
         self,
     ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
-        media_resource = files.ensure_resource(self._media)
-
         payload = data_binding.JSONObjectBuilder()
         payload["type"] = self.type
-        payload["media"] = _build_media_resource(media_resource)
+        payload["media"], attachments = _build_media_resource(self._media)
         payload["spoiler"] = self._spoiler
 
         payload.put("id", self._id)
         payload.put("description", self._description)
         payload.put("size", self._size)
 
-        return payload, (media_resource,)
+        return payload, attachments
 
 
 @attrs.define(kw_only=True, weakref_slot=False)
@@ -3178,14 +3176,12 @@ class MediaGalleryItemBuilder(special_endpoints.MediaGalleryItemBuilder):
     def build(
         self,
     ) -> tuple[typing.MutableMapping[str, typing.Any], typing.Sequence[files.Resource[files.AsyncReader]]]:
-        media_resource = files.ensure_resource(self._media)
-
         payload = data_binding.JSONObjectBuilder()
-        payload["media"] = _build_media_resource(media_resource)
+        payload["media"], attachments = _build_media_resource(self._media)
         payload["spoiler"] = self._spoiler
         payload.put("description", self._description)
 
-        return payload, (media_resource,)
+        return payload, attachments
 
 
 @attrs.define(kw_only=True, weakref_slot=False)
@@ -3268,7 +3264,7 @@ class FileComponentBuilder(special_endpoints.FileComponentBuilder):
         payload = data_binding.JSONObjectBuilder()
         payload["type"] = self.type
         payload["spoiler"] = self._spoiler
-        payload["file"] = _build_media_resource(file_resource)
+        payload["file"] = {"url": file_resource.url}
         payload.put("id", self._id)
 
         return payload, (file_resource,)
