@@ -1513,6 +1513,18 @@ class TestInteractionMessageBuilder:
         assert children[0]["accessory"]["media"] == {"url": url}
         assert uploads == [attachment, files.ensure_resource("report.txt")]
 
+    def test_build_keeps_uploads_declared_by_a_custom_component(self):
+        resource = files.URL("https://example.com/report.txt")
+        file = {"type": 13, "file": {"url": "attachment://report.txt"}}
+        component = mock.Mock(special_endpoints_api.ComponentBuilder, type=components.ComponentType.FILE)
+        component.build.return_value = (file, [resource])
+        builder = special_endpoints.InteractionMessageBuilder(base_interactions.ResponseType.MESSAGE_CREATE)
+
+        payload, uploads = builder.add_component(component).build(mock.Mock())
+
+        assert payload["data"]["components"] == [file]
+        assert uploads == [resource]
+
     def test_build_handles_attachments(self):
         mock_entity_factory = mock.Mock()
         mock_message_attachment = mock.Mock(messages.Attachment, id=123, filename="testing")

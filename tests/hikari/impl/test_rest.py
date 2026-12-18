@@ -2011,6 +2011,16 @@ class TestRESTClientImpl:
         assert "attachments" not in payload
         assert form is None
 
+    def test__build_message_payload_with_explicit_empty_attachments_on_edit(self, rest_client):
+        gallery = special_endpoints.MediaGalleryComponentBuilder().add_media_gallery_item(
+            "https://example.com/image.png"
+        )
+
+        payload, form = rest_client._build_message_payload(component=gallery, attachments=[], edit=True)
+
+        assert payload["attachments"] == []
+        assert form is None
+
     def test__build_message_payload_with_mixed_components(self, rest_client):
         component_1 = mock.Mock(type=components.ComponentType.ACTION_ROW, build=mock.Mock(return_value=({}, ())))
         component_2 = mock.Mock(type=components.ComponentType.CONTAINER, build=mock.Mock(return_value=({}, ())))
